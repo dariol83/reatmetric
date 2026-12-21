@@ -16,6 +16,7 @@
 
 package eu.dariolucia.reatmetric.processing.definition;
 
+import eu.dariolucia.reatmetric.api.processing.exceptions.ProcessingModelException;
 import jakarta.xml.bind.annotation.adapters.XmlAdapter;
 
 public class IntToStringAdapter extends XmlAdapter<String, Integer> {
@@ -26,6 +27,9 @@ public class IntToStringAdapter extends XmlAdapter<String, Integer> {
 
     @Override
     public Integer unmarshal(String v) throws Exception {
-        return Integer.parseInt(v.substring(1));
+        if(v.startsWith("#")) {
+            return Integer.parseInt(v.substring(1));
+        }
+        throw new ProcessingModelException("ID " + v + " does not start with #");
     }
 }
