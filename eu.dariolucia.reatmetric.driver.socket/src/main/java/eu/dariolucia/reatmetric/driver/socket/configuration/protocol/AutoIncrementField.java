@@ -102,7 +102,7 @@ public class AutoIncrementField {
                 return (double) value;
             case CHARACTER_STRING:
                 if(stringFormat != null) {
-                    return String.format(stringFormat, value);
+                    return String.format(java.util.Locale.ROOT, stringFormat, value);
                 } else {
                     return String.valueOf(value);
                 }

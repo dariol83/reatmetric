@@ -165,7 +165,7 @@ public class SymbolTypeFormat {
         // Not DERIVED --> Check format
         if(format != null) {
             // Use format
-            return String.format(format, value);
+            return String.format(java.util.Locale.ROOT, format, value);
         } else {
             if (type == ValueTypeEnum.ENUMERATED) {
                 // Check the radix

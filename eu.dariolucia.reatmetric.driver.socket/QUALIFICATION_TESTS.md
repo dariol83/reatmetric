@@ -164,3 +164,9 @@ JUnit reproduced a periodic mapping shadowing an activity and acceptance of
 duplicate activity IDs. Route initialization now validates and indexes only
 activity-driven mappings, including checked entity-offset arithmetic.
 The socket-module offline Maven test run passed all 82 tests.
+
+## RMSOCK-022 locale-independent formatting
+
+JUnit reproduced decimal-comma output under the German default locale.
+Explicit, derived and auto-increment formats use the locale-neutral root locale.
+The socket-module offline Maven test run passed all 83 tests.

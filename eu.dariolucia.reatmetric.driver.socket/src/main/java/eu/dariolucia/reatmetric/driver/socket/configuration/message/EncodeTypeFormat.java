@@ -55,6 +55,6 @@ public class EncodeTypeFormat {
      * ***************************************************************/
 
     public String encodeValue(Object o) {
-        return String.format(encodeFormat, o);
+        return String.format(java.util.Locale.ROOT, encodeFormat, o);
     }
 }

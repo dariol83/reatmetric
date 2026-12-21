@@ -296,6 +296,7 @@ can also be used for messages representing commands.
 ENUMERATION and INTEGER symbols.
 ** Attribute _encode-format_ (optional, string, default: null): the encode format to be used for non-DERIVED types. The format
 syntax is the one defined by the java.util.Formatter class (e.g. %04X to print an integer as 4 digits hex number with pre-padded 0).
+Protocol formats use Locale.ROOT, including derived-type and auto-increment formats, independently of the deployment locale.
 ** Attribute _encode-null_ (optional, string, default: null): the value to be used for the symbol when encoding a null value.
 ** Attribute _decode-empty-null_ (optional, boolean, default: false): if true, then the Java null value is returned as decoded value,
 if the symbol is encoded as an empty string. If false, an empty string is returned.
