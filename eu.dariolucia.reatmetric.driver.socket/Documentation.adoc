@@ -322,8 +322,8 @@ requested to be sent on the connection. The connection remains open until the li
 expired.
 * _host_ (mandatory, string): the hostname or IP address of the endpoint.
 * _remote-port_ (mandatory, integer): the remote port, the connection shall associate to.
-* _local-port_ (mandatory, integer): the local port, the connection shall be bound to. Setting this value to 0 leaves to
-the operating system the decision of what to do.
+* _local-port_ (mandatory, integer): the local port to bind. Set it to 0 to let the operating system choose an ephemeral
+port. A UDP connection accepts datagrams only from the configured host and remote port.
 * _ascii-encoding_ (optional, enum: US_ASCII, ISO_8859_1, UTF_8, UTF_16, default: US_ASCII): the ASCII encoding to be used
 when interpreting bytes from the connection and encoding messages.
 * _timeout_ (optional, integer, default: 5000): socket timeout in milliseconds, affecting socket reading and connection timeout.

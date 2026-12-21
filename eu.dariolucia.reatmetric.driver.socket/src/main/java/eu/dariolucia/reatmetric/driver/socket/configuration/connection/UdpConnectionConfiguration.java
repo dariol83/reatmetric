@@ -108,24 +108,25 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
     private void establishConnection() throws IOException {
         // If there is no socket
         if(this.socket == null) {
+            DatagramSocket s = new DatagramSocket((SocketAddress) null);
+            boolean published = false;
             try {
-                DatagramSocket s = new DatagramSocket();
-                if(getLocalPort() != 0) {
-                    s.bind(new InetSocketAddress(getLocalPort()));
-                }
                 if(getTxBuffer() > 0) {
                     s.setSendBufferSize(getTxBuffer());
                 }
                 if(getRxBuffer() > 0) {
                     s.setReceiveBufferSize(getRxBuffer());
                 }
+                s.bind(new InetSocketAddress(getLocalPort()));
                 s.connect(InetAddress.getByName(getHost()), getRemotePort());
                 this.socket = s;
-                setActive(true);
-            } catch (IOException e) {
-                cleanup();
-                throw e;
+                published = true;
+            } finally {
+                if(!published) {
+                    s.close();
+                }
             }
+            setActive(true);
         }
     }
 
