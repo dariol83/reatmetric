@@ -235,6 +235,11 @@ public abstract class AbstractConnectionConfiguration {
     @XmlTransient
     private final AtomicLong droppedPduCount = new AtomicLong();
 
+    @XmlTransient private final AtomicLong receivedBytes = new AtomicLong();
+    @XmlTransient private final AtomicLong receivedPdus = new AtomicLong();
+    @XmlTransient private final AtomicLong transmittedBytes = new AtomicLong();
+    @XmlTransient private final AtomicLong transmittedPdus = new AtomicLong();
+
     @XmlTransient
     private volatile boolean running;
 
@@ -421,8 +426,20 @@ public abstract class AbstractConnectionConfiguration {
         droppedPduCount.incrementAndGet();
     }
 
+    public long getReceivedBytes() { return receivedBytes.get(); }
+    public long getReceivedPdus() { return receivedPdus.get(); }
+    public long getTransmittedBytes() { return transmittedBytes.get(); }
+    public long getTransmittedPdus() { return transmittedPdus.get(); }
+
+    protected void recordTransmittedPdu(int size) {
+        transmittedBytes.addAndGet(size);
+        transmittedPdus.incrementAndGet();
+    }
+
     protected void forwardToRoute(byte[] message, long generation) {
         if(isSessionCurrent(generation) && message != null) {
+            receivedBytes.addAndGet(message.length);
+            receivedPdus.incrementAndGet();
             try {
                 // If the protocol is ASCII, convert it to string and forward it to the route
                 if (getProtocol() == ProtocolType.ASCII) {

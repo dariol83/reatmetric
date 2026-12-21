@@ -291,6 +291,10 @@ escape fields.
 Identification and decoding match the entire message against the template, including all literal characters. Adjacent
 symbols require a separating literal. Empty symbol values are permitted and interpreted by the symbol's decoder.
 TCP input is buffered for the lifetime of each connection session, retaining bytes read ahead for subsequent messages.
+Driver debug information exposes per-route byte and PDU counters, rejected and dropped PDUs, session generation,
+queue depth and high-water mark, active trackers, verification timeouts and identification/decode failures. Connector
+bitrates are aggregate rates over the latest sampling interval. A UDP socket being active indicates local setup only;
+it does not establish that the remote endpoint is reachable.
 * Sub-element *<symbol>* (optional, zero or more): it contains the definition of the symbol in terms of type and encoding/decoding
 characteristics. It defines the following attributes and sub-elements:
 ** Attribute _name_ (mandatory, string): it must match the name of the symbol as it appears in the template.

@@ -34,6 +34,9 @@ import java.rmi.RemoteException;
 public class SocketDriverConnector extends AbstractTransportConnector implements IConnectionStatusListener {
 
     private final SocketConfiguration configuration;
+    private long lastRateTime = System.nanoTime();
+    private long lastTxBytes;
+    private long lastRxBytes;
     public SocketDriverConnector(SocketConfiguration configuration) {
         super(configuration.getName(), configuration.getDescription());
         this.configuration = configuration;
@@ -41,8 +44,17 @@ public class SocketDriverConnector extends AbstractTransportConnector implements
     }
 
     @Override
-    protected Pair<Long, Long> computeBitrate() {
-        return null;
+    protected synchronized Pair<Long, Long> computeBitrate() {
+        long now = System.nanoTime();
+        long tx = configuration.getConnections().stream().mapToLong(AbstractConnectionConfiguration::getTransmittedBytes).sum();
+        long rx = configuration.getConnections().stream().mapToLong(AbstractConnectionConfiguration::getReceivedBytes).sum();
+        long elapsed = now - lastRateTime;
+        long txRate = elapsed <= 0 ? 0 : (long) ((tx - lastTxBytes) * 8.0 * 1_000_000_000 / elapsed);
+        long rxRate = elapsed <= 0 ? 0 : (long) ((rx - lastRxBytes) * 8.0 * 1_000_000_000 / elapsed);
+        lastRateTime = now;
+        lastTxBytes = tx;
+        lastRxBytes = rx;
+        return Pair.of(txRate, rxRate);
     }
 
     @Override

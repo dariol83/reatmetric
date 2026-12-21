@@ -186,3 +186,10 @@ remain available across consecutive frames. Inbound definitions are identified
 once in configuration order. Throughput, CPU, allocations and p99 latency have
 not been benchmarked against a representative deployment workload.
 The socket-module offline Maven test run passed all 86 tests.
+
+## RMSOCK-025 operational metrics
+
+JUnit reproduced the empty diagnostics and verifies counters and bitrate on
+simulated traffic. The counters track complete PDUs and payload bytes, not IP
+overhead. Metric overhead has not been measured at target device rates.
+The socket-module offline Maven test run passed all 88 tests.

@@ -339,6 +339,7 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
             os.write(message);
             os.flush();
         });
+        recordTransmittedPdu(message.length);
         return true;
     }
 }

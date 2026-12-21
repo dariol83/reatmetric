@@ -64,7 +64,27 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
 
     @Override
     public List<DebugInformation> currentDebugInfo() {
-        return Collections.emptyList();
+        if(configuration == null) return Collections.emptyList();
+        List<DebugInformation> info = new java.util.ArrayList<>();
+        for(AbstractConnectionConfiguration connection : configuration.getConnections()) {
+            RouteConfiguration route = connection.getRoute();
+            String name = route.getName();
+            info.add(DebugInformation.of(name, "rx-bytes", connection.getReceivedBytes(), null, "bytes"));
+            info.add(DebugInformation.of(name, "tx-bytes", connection.getTransmittedBytes(), null, "bytes"));
+            info.add(DebugInformation.of(name, "rx-pdus", connection.getReceivedPdus(), null, "PDUs"));
+            info.add(DebugInformation.of(name, "tx-pdus", connection.getTransmittedPdus(), null, "PDUs"));
+            info.add(DebugInformation.of(name, "rejected-pdus", connection.getRejectedPduCount(), null, "PDUs"));
+            info.add(DebugInformation.of(name, "dropped-pdus", connection.getDroppedPduCount(), null, "PDUs"));
+            info.add(DebugInformation.of(name, "session-generation", connection.getSessionGeneration(), null, null));
+            info.add(DebugInformation.of(name, "active-trackers", route.getActiveTrackerCount(), route.getQueueCapacity(), null));
+            info.add(DebugInformation.of(name, "verification-timeouts", route.getVerificationTimeoutCount(), null, null));
+            info.add(DebugInformation.of(name, "identification-failures", route.getIdentificationFailureCount(), null, null));
+            info.add(DebugInformation.of(name, "decode-failures", route.getDecodeFailureCount(), null, null));
+            RouteWorker worker = routeWorkers == null ? null : routeWorkers.get(route);
+            info.add(DebugInformation.of(name, "queue-depth", worker == null ? 0 : worker.getQueue().size(), route.getQueueCapacity(), null));
+            info.add(DebugInformation.of(name, "queue-high-water", worker == null ? 0 : worker.highWater.get(), route.getQueueCapacity(), null));
+        }
+        return info;
     }
 
     @Override
@@ -278,6 +298,7 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
 
     private static final class RouteWorker extends ThreadPoolExecutor {
         private volatile Thread workerThread;
+        private final java.util.concurrent.atomic.AtomicInteger highWater = new java.util.concurrent.atomic.AtomicInteger();
 
         private RouteWorker(int capacity, String name) {
             super(1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(capacity), r -> {
@@ -298,6 +319,12 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
             return Thread.currentThread() == workerThread;
         }
 
+        @Override
+        public void execute(Runnable task) {
+            super.execute(task);
+            highWater.accumulateAndGet(getQueue().size(), Math::max);
+        }
+
         private Future<?> submit(Runnable task, boolean backpressure) {
             FutureTask<Void> future = new FutureTask<>(task, null);
             try {
@@ -308,6 +335,7 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
                 }
                 try {
                     getQueue().put(future);
+                    highWater.accumulateAndGet(getQueue().size(), Math::max);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     throw new RejectedExecutionException("Interrupted waiting for route queue capacity", interrupted);

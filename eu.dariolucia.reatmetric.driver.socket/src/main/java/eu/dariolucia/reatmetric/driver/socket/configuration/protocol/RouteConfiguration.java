@@ -185,6 +185,15 @@ public class RouteConfiguration {
     @XmlTransient
     private final List<CommandTracker> activeCommandTrackers = new CopyOnWriteArrayList<>();
 
+    @XmlTransient private final java.util.concurrent.atomic.AtomicLong verificationTimeouts = new java.util.concurrent.atomic.AtomicLong();
+    @XmlTransient private final java.util.concurrent.atomic.AtomicLong identificationFailures = new java.util.concurrent.atomic.AtomicLong();
+    @XmlTransient private final java.util.concurrent.atomic.AtomicLong decodeFailures = new java.util.concurrent.atomic.AtomicLong();
+
+    public int getActiveTrackerCount() { return activeCommandTrackers.size(); }
+    public long getVerificationTimeoutCount() { return verificationTimeouts.get(); }
+    public long getIdentificationFailureCount() { return identificationFailures.get(); }
+    public long getDecodeFailureCount() { return decodeFailures.get(); }
+
     @XmlTransient
     private final AtomicInteger connectionUsage = new AtomicInteger(0);
 
@@ -465,11 +474,13 @@ public class RouteConfiguration {
                 }
                 internalMessageReceived(receivedTime, identifier, secondaryIdentifier, decodedMessage, message, generation);
             } catch (Exception e) {
+                decodeFailures.incrementAndGet();
                 LOG.log(Level.SEVERE, String.format("Error detected when decoding binary message %s with definition %s on route %s: %s", secondaryIdentifier, definition.getId(), getName(), e.getMessage()), e);
             }
         } else {
+            identificationFailures.incrementAndGet();
             if(LOG.isLoggable(Level.WARNING)) {
-                LOG.log(Level.WARNING, String.format("Binary message not identified on route %s: %s", getName(), StringUtil.toHexDump(message)));
+                LOG.log(Level.WARNING, String.format("Binary message not identified on route %s (%d bytes)", getName(), message.length));
             }
         }
     }
@@ -508,11 +519,12 @@ public class RouteConfiguration {
             try {
                 Map<String, Object> decodedMessage = definition.decode(null, message);
                 if(LOG.isLoggable(Level.FINER)) {
-                    LOG.log(Level.FINER, String.format("ASCII message (%s) received on route %s: %s", identifier, getName(), message));
+                    LOG.log(Level.FINER, String.format("ASCII message (%s) received on route %s", identifier, getName()));
                 }
                 internalMessageReceived(receivedTime, identifier, null, decodedMessage, rawMessage, generation);
             } catch (ReatmetricException e) {
-                LOG.log(Level.SEVERE, String.format("Error detected when decoding ASCII message '%s' with definition %s on route %s: %s", message, definition.getId(), getName(), e.getMessage()), e);
+                decodeFailures.incrementAndGet();
+                LOG.log(Level.SEVERE, String.format("Error detected when decoding ASCII message with definition %s on route %s: %s", definition.getId(), getName(), e.getMessage()), e);
             }
         } else {
             LOG.log(Level.WARNING, String.format("ASCII message not identified on route %s", getName()));
@@ -985,6 +997,7 @@ public class RouteConfiguration {
             LOG.warning("Verification backlog exceeded route capacity on " + getName());
             getParentConnection().closeConnection();
         } else {
+            identificationFailures.incrementAndGet();
             delayedVerifications.addLast(task);
         }
     }
@@ -1138,6 +1151,7 @@ public class RouteConfiguration {
             LOG.log(Level.FINE, String.format("Timeout for outbound message tracker %s on route %s", tracker.getId(), getName()));
         }
         if(tracker.isAlive()) {
+            verificationTimeouts.incrementAndGet();
             if(LOG.isLoggable(Level.FINE)) {
                 LOG.log(Level.FINE, String.format("Tracker %s on route %s is alive - continuing with timeout processing", tracker.getId(), getName()));
             }
@@ -1211,7 +1225,7 @@ public class RouteConfiguration {
             Map<String, Object> fieldValues = messageDefinition.decode(rawData.getName(), rawData.getContents());
             addValuesToRenderingMap(toReturn, fieldValues);
         } catch (ReatmetricException e) {
-            LOG.warning("Cannot decode binary message for rendering purposes: id=" + messageDefinition.getId() + ", secondary id=" + rawData.getName() + ", message=" + StringUtil.toHexDump(rawData.getContents()));
+            LOG.warning("Cannot decode binary message for rendering purposes: id=" + messageDefinition.getId() + ", secondary id=" + rawData.getName());
         }
     }
 
@@ -1220,7 +1234,7 @@ public class RouteConfiguration {
             Map<String, Object> fieldValues = messageDefinition.decode(rawData.getName(), new String(rawData.getContents(), parentConnection.getAsciiEncoding().getCharset()));
             addValuesToRenderingMap(toReturn, fieldValues);
         } catch (ReatmetricException e) {
-            LOG.warning("Cannot decode ASCII message for rendering purposes: id=" + rawData.getName() + ", message=" + new String(rawData.getContents(), parentConnection.getAsciiEncoding().getCharset()));
+            LOG.warning("Cannot decode ASCII message for rendering purposes: id=" + rawData.getName());
         }
     }
 
