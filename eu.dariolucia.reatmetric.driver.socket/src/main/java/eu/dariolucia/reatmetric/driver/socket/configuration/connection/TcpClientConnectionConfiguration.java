@@ -24,6 +24,7 @@ import jakarta.xml.bind.annotation.XmlAttribute;
 import jakarta.xml.bind.annotation.XmlTransient;
 
 import java.io.FilterInputStream;
+import java.io.BufferedInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -267,7 +268,7 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
                     s.setReceiveBufferSize(getRxBuffer());
                 }
                 s.connect(new InetSocketAddress(getHost(), getRemotePort()), getTimeout());
-                this.inputStream = s.getInputStream();
+                this.inputStream = new BufferedInputStream(s.getInputStream());
                 this.outputStream = s.getOutputStream();
                 setActive(true);
             } catch (IOException | RuntimeException e) {

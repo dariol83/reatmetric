@@ -290,6 +290,7 @@ sequence of characters and _symbols_. A symbol, to be recognised as such, must b
 escape fields.
 Identification and decoding match the entire message against the template, including all literal characters. Adjacent
 symbols require a separating literal. Empty symbol values are permitted and interpreted by the symbol's decoder.
+TCP input is buffered for the lifetime of each connection session, retaining bytes read ahead for subsequent messages.
 * Sub-element *<symbol>* (optional, zero or more): it contains the definition of the symbol in terms of type and encoding/decoding
 characteristics. It defines the following attributes and sub-elements:
 ** Attribute _name_ (mandatory, string): it must match the name of the symbol as it appears in the template.

@@ -178,3 +178,11 @@ exercises missing routes, incompatible framing, duplicate routes, invalid
 queue capacity and periodic schedules. Validation runs during configuration
 loading; worker setup shuts down partially created executors on failure.
 The socket-module offline Maven test run passed all 85 tests.
+
+## RMSOCK-024 TCP input buffering
+
+JUnit reproduced one underlying read per byte and checks that buffered bytes
+remain available across consecutive frames. Inbound definitions are identified
+once in configuration order. Throughput, CPU, allocations and p99 latency have
+not been benchmarked against a representative deployment workload.
+The socket-module offline Maven test run passed all 86 tests.

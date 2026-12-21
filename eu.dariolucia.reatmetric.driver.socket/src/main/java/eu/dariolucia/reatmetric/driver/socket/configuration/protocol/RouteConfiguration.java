@@ -168,6 +168,9 @@ public class RouteConfiguration {
     private Map<Integer, OutboundMessageMapping> activityMappings = Map.of();
 
     @XmlTransient
+    private List<MessageDefinition<?>> inboundDefinitions = List.of();
+
+    @XmlTransient
     private IDataProcessor dataProcessor;
 
     @XmlTransient
@@ -215,8 +218,10 @@ public class RouteConfiguration {
     public void initialise(AbstractConnectionConfiguration parentConnection) {
         this.parentConnection = parentConnection;
         // Create the sequencers?
+        Set<MessageDefinition<?>> definitions = new LinkedHashSet<>();
         for(InboundMessageMapping m : getInboundMessages()) {
             m.initialise(parentConnection, getEntityOffset());
+            definitions.add(m.getMessageDefinition());
             messageId2mapping.computeIfAbsent(m.getMessageDefinition().getId() + "_" + m.getSecondaryId(), k -> new LinkedList<>()).add(m);
         }
         Map<Integer, OutboundMessageMapping> activityIndex = new HashMap<>();
@@ -234,6 +239,7 @@ public class RouteConfiguration {
             }
             m.initialise(parentConnection, getEntityOffset());
         }
+        inboundDefinitions = List.copyOf(definitions);
         activityMappings = Map.copyOf(activityIndex);
     }
 
@@ -434,8 +440,7 @@ public class RouteConfiguration {
         String secondaryIdentifier = null;
         BinaryMessageDefinition definition = null;
         // You received a binary message: get the message definition, identify the message
-        for(InboundMessageMapping template : getInboundMessages()) {
-            MessageDefinition<?> def = template.getMessageDefinition();
+        for(MessageDefinition<?> def : inboundDefinitions) {
             if(def instanceof BinaryMessageDefinition) {
                 BinaryMessageDefinition bmd = (BinaryMessageDefinition) def;
                 try {
@@ -486,8 +491,7 @@ public class RouteConfiguration {
         String identifier = null;
         AsciiMessageDefinition definition = null;
         // You received an ASCII message: get the message definition, identify the message
-        for(InboundMessageMapping template : getInboundMessages()) {
-            MessageDefinition<?> def = template.getMessageDefinition();
+        for(MessageDefinition<?> def : inboundDefinitions) {
             if(def instanceof AsciiMessageDefinition) {
                 AsciiMessageDefinition amd = (AsciiMessageDefinition) def;
                 identifier = amd.identify(message);
