@@ -124,7 +124,13 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
         // If there is no socket
         if(this.socket == null) {
             DatagramSocket s = new DatagramSocket((SocketAddress) null);
-            boolean published = false;
+            synchronized (this) {
+                if(!isOpen()) {
+                    s.close();
+                    throw new IOException("Connection closed during socket setup");
+                }
+                this.socket = s;
+            }
             try {
                 if(getTxBuffer() > 0) {
                     s.setSendBufferSize(getTxBuffer());
@@ -135,12 +141,9 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
                 s.setSoTimeout(getTimeout());
                 s.bind(new InetSocketAddress(getLocalPort()));
                 s.connect(InetAddress.getByName(getHost()), getRemotePort());
-                this.socket = s;
-                published = true;
-            } finally {
-                if(!published) {
-                    s.close();
-                }
+            } catch (IOException | RuntimeException e) {
+                cleanup();
+                throw e;
             }
             setActive(true);
         }
@@ -160,7 +163,7 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
 
     @Override
     public boolean writeMessage(byte[] message) throws IOException {
-        if(isOpen()) {
+        if(isOpen() && isActive()) {
             DatagramSocket s = this.socket;
             if(s != null) {
                 s.send(new DatagramPacket(message, 0, message.length));

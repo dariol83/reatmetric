@@ -82,7 +82,7 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
             try {
                 theSocket.close();
             } catch (IOException e) {
-                // Nothing
+                LOG.log(Level.FINE, "Cannot close TCP socket during shutdown", e);
             }
         }
     }
@@ -98,7 +98,9 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
                 try {
                     readAndForward();
                 } catch (Exception e) {
-                    LOG.log(Level.WARNING, String.format("%s: error while reading from connection to %s:%d: %s", getName(), getHost(), getRemotePort(), e.getMessage()), e);
+                    if(isOpen()) {
+                        LOG.log(Level.WARNING, String.format("%s: error while reading from connection to %s:%d: %s", getName(), getHost(), getRemotePort(), e.getMessage()), e);
+                    }
                     // Cleanup
                     cleanup();
                     // Wait and retry (hardcoded for now)
@@ -111,7 +113,7 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
                     }
                 }
             } catch (Exception e) {
-                if(!suppressFailure) {
+                if(isOpen() && !suppressFailure) {
                     LOG.log(Level.WARNING, String.format("%s: cannot establish connection to %s:%d: %s", getName(), getHost(), getRemotePort(), e.getMessage()), e);
                     // Suppress failure, avoid spamming
                     suppressFailure = true;
@@ -154,8 +156,16 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
     private void establishConnection() throws IOException {
         // If there is no socket
         if(this.socket == null) {
+            Socket s = createSocket();
+            synchronized (this) {
+                if(!isOpen()) {
+                    s.close();
+                    throw new IOException("Connection closed during socket setup");
+                }
+                // Publish before connect so that shutdown can cancel the blocking operation.
+                this.socket = s;
+            }
             try {
-                Socket s = new Socket();
                 if (getLocalPort() != 0) {
                     s.bind(new InetSocketAddress(getLocalPort()));
                 }
@@ -169,15 +179,18 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
                     s.setReceiveBufferSize(getRxBuffer());
                 }
                 s.connect(new InetSocketAddress(getHost(), getRemotePort()), getTimeout());
-                this.socket = s;
-                this.inputStream = this.socket.getInputStream();
-                this.outputStream = this.socket.getOutputStream();
+                this.inputStream = s.getInputStream();
+                this.outputStream = s.getOutputStream();
                 setActive(true);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 cleanup();
                 throw e;
             }
         }
+    }
+
+    Socket createSocket() throws IOException {
+        return new Socket();
     }
 
     private void cleanup() {

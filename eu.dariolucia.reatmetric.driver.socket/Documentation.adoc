@@ -329,6 +329,8 @@ when interpreting bytes from the connection and encoding messages.
 * _timeout_ (optional, integer, default: 5000): socket timeout in milliseconds, affecting socket reads and TCP connection
 establishment. A value of 0 means no timeout. Closing a UDP connection closes its socket to unblock an idle receive; if
 the reader does not stop within five seconds, closure fails and reopening is refused until closure is successfully retried.
+Only one session can own a connection at a time: an in-progress TCP connect is closed when shutdown begins, and a new
+session cannot start until the previous reader and route reset have completed.
 * _tx-buffer_ (optional, integer, default: 0): transmit buffer in bytes, 0 means use operating system default.
 * _rx-buffer_ (optional, integer, default: 0): reception buffer in bytes, 0 means use operating system default.
 

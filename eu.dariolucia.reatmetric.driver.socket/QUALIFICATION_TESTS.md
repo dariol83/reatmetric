@@ -16,3 +16,11 @@ receive timeouts because the reader remained blocked. After the fix, the
 offline module test command above passed all nine tests. Coverage includes
 close and immediate reopen, configured receive timeouts, expected-close log
 suppression, and a reader that exceeds the five-second stop deadline.
+
+## 2026-12-21 — RMSOCK-003
+
+Before the fix, a controlled TCP connect could not be cancelled by shutdown,
+and concurrent closes allowed reopening before route reset finished. The
+offline module test command above passed all 12 tests after the fix, including
+those two reproductions and repeated failed TCP connections using a fixed
+local port.
