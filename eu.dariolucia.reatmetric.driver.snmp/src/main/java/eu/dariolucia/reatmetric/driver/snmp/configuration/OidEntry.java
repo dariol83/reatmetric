@@ -23,6 +23,7 @@ import jakarta.xml.bind.annotation.XmlAccessorType;
 import jakarta.xml.bind.annotation.XmlAttribute;
 import jakarta.xml.bind.annotation.XmlTransient;
 import org.snmp4j.smi.OID;
+import org.snmp4j.smi.Null;
 import org.snmp4j.smi.OctetString;
 import org.snmp4j.smi.Variable;
 
@@ -95,6 +96,9 @@ public class OidEntry {
     }
 
     public Object extractValue(Variable variable) {
+        if (variable == null || variable instanceof Null || Null.isExceptionSyntax(variable.getSyntax())) {
+            return null;
+        }
         switch (type) {
             case INTEGER: return extractInt(variable);
             case LONG: return extractLong(variable);

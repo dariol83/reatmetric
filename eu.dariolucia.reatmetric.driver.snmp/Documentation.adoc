@@ -158,3 +158,5 @@ SET execution is reported successful only when the agent returns a successful RE
 Driver shutdown disposes its prepared SNMP connectors and closes their sessions.
 
 A GET response with an error status or invalid response header raises an acquisition alarm and is not mapped to telemetry. If PDU distribution is enabled, the response is still archived with GOOD quality to indicate an intact received PDU; its error status describes the failed operation.
+
+SNMP null and exception-valued bindings are not converted into parameter samples.
