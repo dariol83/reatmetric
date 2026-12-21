@@ -77,6 +77,9 @@ public abstract class AbstractConnectionConfiguration {
     @XmlAttribute(name = "pdu-assembly-timeout")
     private int pduAssemblyTimeout = 30000;
 
+    @XmlAttribute(name = "write-timeout")
+    private int writeTimeout = 5000;
+
     @XmlElements({
             @XmlElement(name="datagramDecoding",type= DatagramDecoding.class),
             @XmlElement(name="fixedLengthDecoding",type= FixedLengthDecoding.class),
@@ -187,6 +190,14 @@ public abstract class AbstractConnectionConfiguration {
         this.pduAssemblyTimeout = pduAssemblyTimeout;
     }
 
+    public int getWriteTimeout() {
+        return writeTimeout;
+    }
+
+    public void setWriteTimeout(int writeTimeout) {
+        this.writeTimeout = writeTimeout;
+    }
+
     public IDecodingStrategy getDecodingStrategy() {
         return decodingStrategy;
     }
@@ -222,6 +233,9 @@ public abstract class AbstractConnectionConfiguration {
     private final AtomicLong rejectedPduCount = new AtomicLong();
 
     @XmlTransient
+    private final AtomicLong droppedPduCount = new AtomicLong();
+
+    @XmlTransient
     private volatile boolean running;
 
     @XmlTransient
@@ -244,8 +258,8 @@ public abstract class AbstractConnectionConfiguration {
         if(isOpen()) {
             return;
         }
-        if(maxPduSize <= 0 || pduAssemblyTimeout <= 0) {
-            throw new IllegalStateException("PDU size and assembly timeout must be positive");
+        if(maxPduSize <= 0 || pduAssemblyTimeout <= 0 || writeTimeout <= 0) {
+            throw new IllegalStateException("PDU size, assembly timeout and write timeout must be positive");
         }
         if(this.closingThread != null || this.readingThread != null) {
             throw new IllegalStateException("Connection " + getName() + " is still stopping");
@@ -397,6 +411,14 @@ public abstract class AbstractConnectionConfiguration {
 
     protected void recordRejectedPdu() {
         rejectedPduCount.incrementAndGet();
+    }
+
+    public long getDroppedPduCount() {
+        return droppedPduCount.get();
+    }
+
+    public void recordDroppedPdu() {
+        droppedPduCount.incrementAndGet();
     }
 
     protected void forwardToRoute(byte[] message, long generation) {

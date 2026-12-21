@@ -344,6 +344,8 @@ is delivered; the connection follows its normal retry policy.
 and headers. TCP sessions reconnect after an oversized PDU; oversized UDP datagrams are discarded.
 * _pdu-assembly-timeout_ (optional, positive integer, default: 30000): maximum TCP PDU assembly time in milliseconds
 after the first byte is read. This limit also applies when the socket read timeout is 0.
+* _write-timeout_ (optional, positive integer, default: 5000): maximum socket write time in milliseconds. A timed-out
+write closes the affected session.
 
 Existing deployments whose PDUs can exceed 1 MiB or take longer than 30 seconds to assemble must configure larger limits.
 
@@ -410,6 +412,9 @@ command to be sent and alive on the connection. The lifecycle of the command mus
 following command. This type of configuration is typically used for communication patterns of type request/response or
 request/progress/response, where there is no way to identify the command in the protocol, for further verification with
 responses.
+* Attribute _queue-capacity_ (optional, positive integer, default: 1024): maximum entries in each route work, delayed
+dispatch and delayed verification queue, and maximum outstanding commands. TCP reception waits for queue space; UDP
+reception drops and counts datagrams when the queue is full. An activity that cannot be queued is rejected.
 * Attribute _live_ (optional, boolean, default: true): if true, raw data generated from incoming PDUs on this route is
 reported as live data. If false, the raw data is reported as repatriated data.
 * Element *<activity-types>* (mandatory, one) with sub-elements *<type>* (string): this list identifies the types of the
@@ -503,8 +508,8 @@ element. Only taken into account if the _type_ of the outbound message is ACTIVI
 * Attribute _period_ (optional, integer, default: 0): the period in seconds, for outbound messages with _type_ PERIODIC.
 * Attribute _max-waiting-time_ (optional, integer, default: 2000): the maximum waiting time in milliseconds, that the
 driver can wait, in order to have a free connection to send the message in case the _command-lock_ is used and active.
-* Attribute _post-send-delay_ (optional, integer, default: 0): the time in milliseconds that the driver waits, after
-sending this outbound message, before processing the other outbound messages.
+* Attribute _post-send-delay_ (optional, integer, default: 0): minimum time in milliseconds after sending this message
+before the next outbound message is sent. Incoming processing can continue during this delay.
 * List of *<fixed-field>* elements (optional): a fixed field is an artificial field, defined in the outbound message
 configuration, which can be used for encoding purpose. The element contains the following attributes:
 ** Attribute _field_ (mandatory, string): name of the fixed field.

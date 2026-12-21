@@ -323,17 +323,21 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
     @Override
     public boolean writeMessage(byte[] message, long generation) throws IOException {
         OutputStream os;
+        Socket sessionSocket;
         synchronized (this) {
             if(!isSessionCurrent(generation)) {
                 return false;
             }
             os = this.outputStream;
+            sessionSocket = this.socket;
         }
-        if(os == null) {
+        if(os == null || sessionSocket == null) {
             return false;
         }
-        os.write(message);
-        os.flush();
+        TimedSocketWrite.run(getName(), getWriteTimeout(), sessionSocket, () -> {
+            os.write(message);
+            os.flush();
+        });
         return true;
     }
 }

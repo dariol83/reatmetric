@@ -41,6 +41,7 @@ import eu.dariolucia.reatmetric.driver.socket.configuration.protocol.RouteConfig
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.*;
@@ -58,6 +59,7 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
     private SocketActivityHandler activityHandler;
     private ScheduledExecutorService globalDriverTimer;
     private ExecutorService actionThreadPool;
+    private Map<RouteConfiguration, RouteWorker> routeWorkers;
     private IRawDataArchive rawDataArchive;
 
     @Override
@@ -108,12 +110,21 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
             t.setName(getName() + " Timer Service");
             return t;
         });
-        this.actionThreadPool = Executors.newSingleThreadExecutor(r -> {
+        this.actionThreadPool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(1024), r -> {
            Thread t = new Thread(r);
            t.setDaemon(true);
            t.setName(getName() + " Worker Thread");
            return t;
         });
+        this.routeWorkers = new ConcurrentHashMap<>();
+        for(AbstractConnectionConfiguration connection : configuration.getConnections()) {
+            RouteConfiguration route = connection.getRoute();
+            if(route.getQueueCapacity() <= 0) {
+                throw new IllegalArgumentException("Route queue capacity must be positive: " + route.getName());
+            }
+            routeWorkers.put(route, new RouteWorker(route.getQueueCapacity(), getName() + " Route " + route.getName()));
+        }
         // Create the transport connector
         createTransportConnector();
         // Create the activity handler
@@ -167,13 +178,18 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
         this.configuration.getConnections().forEach(AbstractConnectionConfiguration::dispose);
         this.globalDriverTimer.shutdownNow();
         this.actionThreadPool.shutdown();
+        this.routeWorkers.values().forEach(ExecutorService::shutdown);
         try {
             this.actionThreadPool.awaitTermination(5, TimeUnit.SECONDS);
+            for(RouteWorker worker : this.routeWorkers.values()) {
+                worker.awaitTermination(5, TimeUnit.SECONDS);
+            }
         } catch (InterruptedException e) {
             // Nothing
         }
         this.globalDriverTimer = null;
         this.actionThreadPool = null;
+        this.routeWorkers = null;
     }
 
     @Override
@@ -224,5 +240,75 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
     @Override
     public Future<?> execute(Runnable task) {
         return this.actionThreadPool.submit(task);
+    }
+
+    public Future<?> execute(RouteConfiguration route, Runnable task) {
+        return routeWorker(route).submit(task);
+    }
+
+    public Future<?> executeInbound(RouteConfiguration route, Runnable task, boolean backpressure) {
+        return routeWorker(route).submit(task, backpressure);
+    }
+
+    public Future<?> executeControl(RouteConfiguration route, Runnable task) {
+        RouteWorker worker = routeWorker(route);
+        if(worker.isWorkerThread()) {
+            task.run();
+            return CompletableFuture.completedFuture(null);
+        }
+        return worker.submit(task, true);
+    }
+
+    private RouteWorker routeWorker(RouteConfiguration route) {
+        RouteWorker worker = this.routeWorkers.get(route);
+        if(worker == null) {
+            throw new RejectedExecutionException("No worker for route " + route.getName());
+        }
+        return worker;
+    }
+
+    private static final class RouteWorker extends ThreadPoolExecutor {
+        private volatile Thread workerThread;
+
+        private RouteWorker(int capacity, String name) {
+            super(1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(capacity), r -> {
+                Thread thread = new Thread(r);
+                thread.setName(name);
+                thread.setDaemon(true);
+                return thread;
+            });
+        }
+
+        @Override
+        protected void beforeExecute(Thread thread, Runnable task) {
+            workerThread = thread;
+            super.beforeExecute(thread, task);
+        }
+
+        private boolean isWorkerThread() {
+            return Thread.currentThread() == workerThread;
+        }
+
+        private Future<?> submit(Runnable task, boolean backpressure) {
+            FutureTask<Void> future = new FutureTask<>(task, null);
+            try {
+                execute(future);
+            } catch (RejectedExecutionException e) {
+                if(!backpressure || isShutdown()) {
+                    throw e;
+                }
+                try {
+                    getQueue().put(future);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new RejectedExecutionException("Interrupted waiting for route queue capacity", interrupted);
+                }
+                if(isShutdown() && getQueue().remove(future)) {
+                    future.cancel(false);
+                    throw new RejectedExecutionException("Route worker is shut down");
+                }
+            }
+            return future;
+        }
     }
 }

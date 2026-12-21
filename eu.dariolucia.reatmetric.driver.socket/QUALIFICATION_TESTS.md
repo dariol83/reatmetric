@@ -109,3 +109,17 @@ verification timeout, and an unchecked encoding failure stopped the shared
 timer. The offline module test command above passed all 56 tests after the
 fix, including timeout delivery, recovery after an encoding failure and
 coalescing periodic ticks while the worker is busy.
+
+## 2026-12-21 — RMSOCK-016
+
+Before the fix, a blocked route held up another route and the shared worker
+accepted an unbounded backlog. Additional reproductions showed that a stalled
+TCP write had no deadline and post-send delay blocked route processing. The
+offline module test command above passed all 68 tests after the change,
+including bounded queues, TCP backpressure, counted UDP drops, write deadline,
+same-route and cross-route responsiveness, ordered post-send delay, retrying
+verification timeouts when the queue is full, and an acknowledgement received
+while a write was in progress.
+
+These are functional tests. Device-specific throughput, latency percentiles,
+heap and loss targets have not been established or qualified.

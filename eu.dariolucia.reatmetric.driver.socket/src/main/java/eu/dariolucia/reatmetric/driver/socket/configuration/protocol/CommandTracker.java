@@ -123,6 +123,10 @@ public class CommandTracker {
         return true;
     }
 
+    synchronized boolean isFinalized() {
+        return finalized;
+    }
+
     synchronized boolean takeConnectionUsage() {
         boolean owned = ownsConnectionUsage;
         ownsConnectionUsage = false;

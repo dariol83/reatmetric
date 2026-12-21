@@ -184,7 +184,8 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
         if(s == null) {
             return false;
         }
-        s.send(new DatagramPacket(message, 0, message.length));
+        TimedSocketWrite.run(getName(), getWriteTimeout(), s,
+                () -> s.send(new DatagramPacket(message, 0, message.length)));
         return true;
     }
 }

@@ -23,9 +23,13 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.net.SocketTimeoutException;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -44,6 +48,50 @@ class UdpConnectionConfigurationTest {
     @Test
     void bindsEphemeralLocalPortAndExchangesDatagrams() throws Exception {
         exchangeDatagrams(0);
+    }
+
+    @Test
+    void stalledDatagramWriteClosesItsSessionAtTheDeadline() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        DatagramSocket socket = new DatagramSocket((SocketAddress) null) {
+            @Override
+            public void send(DatagramPacket packet) throws java.io.IOException {
+                started.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new java.io.IOException("write interrupted", e);
+                }
+            }
+        };
+        UdpConnectionConfiguration connection = new UdpConnectionConfiguration();
+        connection.setWriteTimeout(150);
+        connection.setOpen(true);
+        connection.setActive(true);
+        java.lang.reflect.Field field = UdpConnectionConfiguration.class.getDeclaredField("socket");
+        field.setAccessible(true);
+        field.set(connection, socket);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Thread writer = Thread.ofPlatform().daemon().start(() -> {
+            try {
+                connection.writeMessage(new byte[] {1});
+            } catch (Throwable e) {
+                failure.set(e);
+            }
+        });
+        try {
+            assertTrue(started.await(1, TimeUnit.SECONDS));
+            writer.join(1000);
+            assertFalse(writer.isAlive());
+            assertInstanceOf(SocketTimeoutException.class, failure.get());
+            assertTrue(socket.isClosed());
+        } finally {
+            release.countDown();
+            writer.join(2000);
+            connection.setOpen(false);
+        }
     }
 
     @Test

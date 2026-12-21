@@ -34,6 +34,7 @@ import eu.dariolucia.reatmetric.api.value.StringUtil;
 import eu.dariolucia.reatmetric.api.value.ValueUtil;
 import eu.dariolucia.reatmetric.driver.socket.SocketDriver;
 import eu.dariolucia.reatmetric.driver.socket.configuration.connection.AbstractConnectionConfiguration;
+import eu.dariolucia.reatmetric.driver.socket.configuration.connection.ConnectionType;
 import eu.dariolucia.reatmetric.driver.socket.configuration.connection.InitType;
 import eu.dariolucia.reatmetric.driver.socket.configuration.connection.ProtocolType;
 import eu.dariolucia.reatmetric.driver.socket.configuration.message.AsciiMessageDefinition;
@@ -48,9 +49,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -71,6 +75,9 @@ public class RouteConfiguration {
 
     @XmlAttribute
     private boolean live = true;
+
+    @XmlAttribute(name = "queue-capacity")
+    private int queueCapacity = 1024;
 
     @XmlElementWrapper(name = "activity-types")
     @XmlElement(name="type")
@@ -134,6 +141,14 @@ public class RouteConfiguration {
         return live;
     }
 
+    public int getQueueCapacity() {
+        return queueCapacity;
+    }
+
+    public void setQueueCapacity(int queueCapacity) {
+        this.queueCapacity = queueCapacity;
+    }
+
     public void setLive(boolean live) {
         this.live = live;
     }
@@ -174,6 +189,21 @@ public class RouteConfiguration {
     private final List<ScheduledFuture<?>> periodCommandTasks = new CopyOnWriteArrayList<>();
 
     @XmlTransient
+    private final Deque<PendingDispatch> delayedDispatches = new ArrayDeque<>();
+
+    @XmlTransient
+    private long nextDispatchNanos;
+
+    @XmlTransient
+    private boolean dispatchWakeupScheduled;
+
+    @XmlTransient
+    private CommandTracker writingTracker;
+
+    @XmlTransient
+    private final Deque<Runnable> delayedVerifications = new ArrayDeque<>();
+
+    @XmlTransient
     private String driverName;
 
     @XmlTransient
@@ -199,7 +229,38 @@ public class RouteConfiguration {
         if(this.dataProcessor == null) {
             internalConnectionDisconnection(generation);
         } else {
-            this.dataProcessor.execute(() -> internalConnectionDisconnection(generation));
+            executeControl(() -> internalConnectionDisconnection(generation));
+        }
+    }
+
+    private Future<?> executeOnRoute(Runnable task) {
+        if(dataProcessor instanceof SocketDriver driver) {
+            return driver.execute(this, task);
+        }
+        return dataProcessor.execute(task);
+    }
+
+    private Future<?> executeControl(Runnable task) {
+        if(dataProcessor instanceof SocketDriver driver) {
+            return driver.executeControl(this, task);
+        }
+        return dataProcessor.execute(task);
+    }
+
+    private void executeInbound(Runnable task) {
+        if(dataProcessor instanceof SocketDriver driver) {
+            boolean backpressure = getParentConnection().getType() == ConnectionType.TCP;
+            try {
+                driver.executeInbound(this, task, backpressure);
+            } catch (RejectedExecutionException e) {
+                if(backpressure) {
+                    throw e;
+                }
+                getParentConnection().recordDroppedPdu();
+                LOG.warning("Dropped UDP PDU because the route queue is full: " + getName());
+            }
+        } else {
+            dataProcessor.execute(task);
         }
     }
 
@@ -234,7 +295,7 @@ public class RouteConfiguration {
         return ai.incrementAndGet();
     }
 
-    private void internalMessageReceived(Instant time, String messageId, String secondaryId, Map<String, Object> decodedMessage, byte[] rawMessage) {
+    private void internalMessageReceived(Instant time, String messageId, String secondaryId, Map<String, Object> decodedMessage, byte[] rawMessage, long generation) {
         // Forward raw data
         RawData rawData = new RawData(dataProcessor.getNextRawDataId(), time, secondaryId != null ? secondaryId : messageId,
                 SocketDriver.SOCKET_MESSAGE_TYPE, getName(), getParentConnection().getSource(),
@@ -272,7 +333,17 @@ public class RouteConfiguration {
             }
         }
         // No mapping? Message ignored for injection, check for verification
-        internalVerifyAcknowledgement(time, messageId, secondaryId, decodedMessage, rawMessage, getName());
+        String verificationSecondaryId = secondaryId;
+        if(writingTracker != null && progressMessageId2commandTracker.containsKey(messageId + "_" + secondaryId)) {
+            Map<String, Object> savedMessage = new LinkedHashMap<>(decodedMessage);
+            deferVerification(() -> {
+                if(getParentConnection().isSessionCurrent(generation)) {
+                    internalVerifyAcknowledgement(time, messageId, verificationSecondaryId, savedMessage, rawMessage, getName());
+                }
+            });
+        } else {
+            internalVerifyAcknowledgement(time, messageId, secondaryId, decodedMessage, rawMessage, getName());
+        }
     }
 
     private void performInjection(Instant time, Map<String, Object> decodedMessage, InboundMessageMapping imm) {
@@ -330,14 +401,14 @@ public class RouteConfiguration {
 
     public void onBinaryMessageReceived(byte[] message, long generation) {
         Instant receivedTime = Instant.now();
-        this.dataProcessor.execute(() -> {
+        executeInbound(() -> {
             if(getParentConnection().isSessionCurrent(generation)) {
-                internalBinaryMessageReceived(message, receivedTime);
+                internalBinaryMessageReceived(message, receivedTime, generation);
             }
         });
     }
 
-    private void internalBinaryMessageReceived(byte[] message, Instant receivedTime) {
+    private void internalBinaryMessageReceived(byte[] message, Instant receivedTime, long generation) {
         String identifier = null;
         String secondaryIdentifier = null;
         BinaryMessageDefinition definition = null;
@@ -366,7 +437,7 @@ public class RouteConfiguration {
                 if(LOG.isLoggable(Level.FINER)) {
                     LOG.log(Level.FINER, String.format("Binary message (%s, %s) received on route %s", identifier, secondaryIdentifier, getName()));
                 }
-                internalMessageReceived(receivedTime, identifier, secondaryIdentifier, decodedMessage, message);
+                internalMessageReceived(receivedTime, identifier, secondaryIdentifier, decodedMessage, message, generation);
             } catch (Exception e) {
                 LOG.log(Level.SEVERE, String.format("Error detected when decoding binary message %s with definition %s on route %s: %s", secondaryIdentifier, definition.getId(), getName(), e.getMessage()), e);
             }
@@ -383,14 +454,14 @@ public class RouteConfiguration {
 
     public void onAsciiMessageReceived(String message, byte[] rawMessage, long generation) {
         final Instant receivedTime = Instant.now();
-        this.dataProcessor.execute(() -> {
+        executeInbound(() -> {
             if(getParentConnection().isSessionCurrent(generation)) {
-                internalAsciiMessageReceived(message, rawMessage, receivedTime);
+                internalAsciiMessageReceived(message, rawMessage, receivedTime, generation);
             }
         });
     }
 
-    private void internalAsciiMessageReceived(String message, byte[] rawMessage, Instant receivedTime) {
+    private void internalAsciiMessageReceived(String message, byte[] rawMessage, Instant receivedTime, long generation) {
         String identifier = null;
         AsciiMessageDefinition definition = null;
         // You received an ASCII message: get the message definition, identify the message
@@ -414,7 +485,7 @@ public class RouteConfiguration {
                 if(LOG.isLoggable(Level.FINER)) {
                     LOG.log(Level.FINER, String.format("ASCII message (%s) received on route %s: %s", identifier, getName(), message));
                 }
-                internalMessageReceived(receivedTime, identifier, null, decodedMessage, rawMessage);
+                internalMessageReceived(receivedTime, identifier, null, decodedMessage, rawMessage, generation);
             } catch (ReatmetricException e) {
                 LOG.log(Level.SEVERE, String.format("Error detected when decoding ASCII message '%s' with definition %s on route %s: %s", message, definition.getId(), getName(), e.getMessage()), e);
             }
@@ -462,25 +533,21 @@ public class RouteConfiguration {
             }
         }
         // At this stage, the work can be done fully asynchronously
-        this.dataProcessor.execute(() -> {
-            if(bindToSession && !getParentConnection().isSessionCurrent(admittedGeneration)) {
-                try {
-                    reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                            ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME,
-                            ActivityReportState.PENDING, ActivityOccurrenceState.TRANSMISSION);
-                    reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                            ActivityOccurrenceState.TRANSMISSION, ActivityOccurrenceReport.RELEASE_REPORT_NAME,
-                            ActivityReportState.FATAL, ActivityOccurrenceState.TRANSMISSION);
-                } finally {
-                    if(commandLockAcquired) {
-                        connectionSequencer.release();
-                    }
+        try {
+            executeOnRoute(() -> dispatchWhenReady(() -> {
+                if(bindToSession && !getParentConnection().isSessionCurrent(admittedGeneration)) {
+                    rejectQueuedActivity(activityInvocation, time, commandLockAcquired);
+                } else {
+                    internalDispatch(activityInvocation, time, mapping, encodedCommand,
+                            bindToSession ? admittedGeneration : 0);
                 }
-            } else {
-                internalDispatch(activityInvocation, time, mapping, encodedCommand,
-                        bindToSession ? admittedGeneration : 0);
+            }, () -> rejectQueuedActivity(activityInvocation, time, commandLockAcquired)));
+        } catch (RejectedExecutionException e) {
+            if(commandLockAcquired) {
+                connectionSequencer.release();
             }
-        });
+            throw new ActivityHandlingException("Route queue is full for activity " + activityInvocation.getActivityOccurrenceId(), e);
+        }
     }
 
     public void startDispatchingOfPeriodicCommands() {
@@ -498,7 +565,7 @@ public class RouteConfiguration {
                         }
                         long generation = getParentConnection().getSessionGeneration();
                         try {
-                            dataProcessor.execute(() -> {
+                            executeOnRoute(() -> dispatchWhenReady(() -> {
                                 try {
                                     dispatchPeriodicCommand(omm, generation);
                                 } catch (RuntimeException e) {
@@ -506,7 +573,7 @@ public class RouteConfiguration {
                                 } finally {
                                     pending.set(false);
                                 }
-                            });
+                            }, () -> pending.set(false)));
                         } catch (RuntimeException e) {
                             pending.set(false);
                             LOG.log(Level.WARNING, "Cannot schedule periodic command on route " + getName(), e);
@@ -573,16 +640,28 @@ public class RouteConfiguration {
                 return;
             }
         }
-        dataProcessor.execute(() -> {
-            if(admittedOnActiveSession && !getParentConnection().isSessionCurrent(admittedGeneration)) {
+        try {
+            executeOnRoute(() -> dispatchWhenReady(() -> {
+                if(admittedOnActiveSession && !getParentConnection().isSessionCurrent(admittedGeneration)) {
+                    if(commandLockAcquired) {
+                        connectionSequencer.release();
+                    }
+                    LOG.fine("Discarded internal command queued for a disconnected session on route " + getName());
+                } else {
+                    internalDispatch(time, mapping, encodedCommand, admittedGeneration);
+                }
+            }, () -> {
                 if(commandLockAcquired) {
                     connectionSequencer.release();
                 }
-                LOG.fine("Discarded internal command queued for a disconnected session on route " + getName());
-            } else {
-                internalDispatch(time, mapping, encodedCommand, admittedGeneration);
+                LOG.warning("Delayed command queue is full on route " + getName());
+            }));
+        } catch (RejectedExecutionException e) {
+            if(commandLockAcquired) {
+                connectionSequencer.release();
             }
-        });
+            LOG.log(Level.WARNING, "Route queue is full for an internal command on " + getName(), e);
+        }
     }
 
     private void internalDispatch(Instant time, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand) {
@@ -620,23 +699,23 @@ public class RouteConfiguration {
             tracker = registerToVerifier(time, null, mapping, encodedCommand);
             // If connection is on demand, start connector if connectionUsage = 0, mark connector as connectionUsage +1.
             acquireConnectionUsage(tracker);
-            // Connection should be open: write command to connector
-            if(!writeToConnection(encodedCommand.getFirst(), tracker, expectedGeneration)) {
-                throw new IOException("output stream not available");
-            }
-            // If all nominal...
-            // ... register the command as last command sent for the given outbound message mapping
-            outboundMessage2lastCommand.put(mapping, tracker);
-            lastDispatchedCommand = tracker;
-            finaliseVerificationInitialisation(mapping, tracker);
+            CommandTracker registered = tracker;
+            submitWrite(registered, encodedCommand.getFirst(), expectedGeneration, () -> {
+                outboundMessage2lastCommand.put(mapping, registered);
+                lastDispatchedCommand = registered;
+                finaliseVerificationInitialisation(mapping, registered);
+            }, error -> failInternalDispatch(mapping, registered, error));
         } catch (IOException | RuntimeException e) {
-            LOG.log(Level.SEVERE, String.format("Cannot transmit command [%s,%s] on route %s for internal dispatch: %s", mapping.getMessageDefinition().getId(), Objects.toString(mapping.getSecondaryId(),""), getName(), e.getMessage()), e);
-            // connectionUsage -1, close connector if on demand and connectionUsage = 0
-            if(tracker != null) {
-                finalizeTracker(tracker);
-            } else if(isCommandLock()) {
-                connectionSequencer.release();
-            }
+            failInternalDispatch(mapping, tracker, e);
+        }
+    }
+
+    private void failInternalDispatch(OutboundMessageMapping mapping, CommandTracker tracker, Throwable error) {
+        LOG.log(Level.SEVERE, String.format("Cannot transmit command [%s,%s] on route %s for internal dispatch: %s", mapping.getMessageDefinition().getId(), Objects.toString(mapping.getSecondaryId(),""), getName(), error.getMessage()), error);
+        if(tracker != null) {
+            finalizeTracker(tracker);
+        } else if(isCommandLock()) {
+            connectionSequencer.release();
         }
     }
 
@@ -644,12 +723,12 @@ public class RouteConfiguration {
         // If no stages for verification are present, deregister from verifier and release connection if on demand
         if(mapping.getVerification() == null) {
             // Wait post send delay
-            waitForPostDelay(mapping);
+            recordPostSendDelay(mapping);
             finalizeTracker(tracker);
         } else {
             tracker.announceVerificationStages(this.dataProcessor);
             // Wait post send delay
-            waitForPostDelay(mapping);
+            recordPostSendDelay(mapping);
         }
     }
 
@@ -681,36 +760,38 @@ public class RouteConfiguration {
             if(!getParentConnection().isOpen()) {
                 throw new IOException("Connection of route " + getName() + " not open");
             }
-            // Write command to connector
-            if(!writeToConnection(encodedCommand.getFirst(), tracker, expectedGeneration)) {
-                throw new IOException("output stream not available");
-            }
-            // If all nominal...
-            // ... register the command as last command sent for the given outbound message mapping
-            if(LOG.isLoggable(Level.FINER)) {
-                LOG.log(Level.FINER, "Encoded activity " + activityInvocation.getPath() + " (" + activityInvocation.getActivityOccurrenceId() + ") written on route " + getName());
-            }
-            outboundMessage2lastCommand.put(mapping, tracker);
-            lastDispatchedCommand = tracker;
-            // ... announce the opening of the next stage
-            ActivityOccurrenceState nextStage = ActivityOccurrenceState.VERIFICATION;
-            // ... check if acceptance/execution stages are defined. If not, move to verification
-            if(mapping.getVerification() != null && !mapping.getVerification().getExecution().isEmpty()) {
-                nextStage = ActivityOccurrenceState.EXECUTION;
-            }
-            if(mapping.getVerification() != null && !mapping.getVerification().getAcceptance().isEmpty()) {
-                nextStage = ActivityOccurrenceState.TRANSMISSION;
-            }
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                    ActivityOccurrenceState.TRANSMISSION, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.OK,
-                    nextStage);
-            // If no stages for verification are present, deregister from verifier and release connection if on demand
-            finaliseVerificationInitialisation(mapping, tracker);
-        } catch (IOException e) {
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+            CommandTracker registered = tracker;
+            submitWrite(registered, encodedCommand.getFirst(), expectedGeneration,
+                    () -> completeActivityDispatch(activityInvocation, time, mapping, registered),
+                    error -> failActivityDispatch(activityInvocation, time, registered));
+        } catch (IOException | RuntimeException e) {
+            failActivityDispatch(activityInvocation, time, tracker);
+        }
+    }
+
+    private void completeActivityDispatch(IActivityHandler.ActivityInvocation invocation, Instant time,
+                                          OutboundMessageMapping mapping, CommandTracker tracker) {
+        outboundMessage2lastCommand.put(mapping, tracker);
+        lastDispatchedCommand = tracker;
+        ActivityOccurrenceState nextStage = ActivityOccurrenceState.VERIFICATION;
+        if(mapping.getVerification() != null && !mapping.getVerification().getExecution().isEmpty()) {
+            nextStage = ActivityOccurrenceState.EXECUTION;
+        }
+        if(mapping.getVerification() != null && !mapping.getVerification().getAcceptance().isEmpty()) {
+            nextStage = ActivityOccurrenceState.TRANSMISSION;
+        }
+        reportActivityState(invocation.getActivityId(), invocation.getActivityOccurrenceId(), time,
+                ActivityOccurrenceState.TRANSMISSION, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.OK,
+                nextStage);
+        finaliseVerificationInitialisation(mapping, tracker);
+    }
+
+    private void failActivityDispatch(IActivityHandler.ActivityInvocation invocation, Instant time, CommandTracker tracker) {
+        try {
+            reportActivityState(invocation.getActivityId(), invocation.getActivityOccurrenceId(), time,
                     ActivityOccurrenceState.TRANSMISSION, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
                     ActivityOccurrenceState.TRANSMISSION);
-            // connectionUsage -1, close connector if on demand and connectionUsage = 0
+        } finally {
             if(tracker != null) {
                 finalizeTracker(tracker);
             } else if(isCommandLock()) {
@@ -719,13 +800,155 @@ public class RouteConfiguration {
         }
     }
 
-    private void waitForPostDelay(OutboundMessageMapping mapping) {
-        if(mapping.getPostSentDelay() > 0) {
-            try {
-                Thread.sleep(mapping.getPostSentDelay());
-            } catch (InterruptedException e) {
-                // Nothing to do
+    private void recordPostSendDelay(OutboundMessageMapping mapping) {
+        nextDispatchNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0, mapping.getPostSentDelay()));
+    }
+
+    private void dispatchWhenReady(Runnable task, Runnable rejected) {
+        if(writingTracker == null && delayedDispatches.isEmpty() && nextDispatchNanos - System.nanoTime() <= 0) {
+            task.run();
+            return;
+        }
+        if(delayedDispatches.size() >= queueCapacity) {
+            rejected.run();
+            return;
+        }
+        delayedDispatches.addLast(new PendingDispatch(task, rejected));
+        if(writingTracker == null) {
+            scheduleDispatchWakeup();
+        }
+    }
+
+    private void scheduleDispatchWakeup() {
+        if(dispatchWakeupScheduled) {
+            return;
+        }
+        dispatchWakeupScheduled = true;
+        Runnable wakeup = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    executeOnRoute(RouteConfiguration.this::drainDelayedDispatches);
+                } catch (RejectedExecutionException e) {
+                    if(!dataProcessor.getTimerService().isShutdown()) {
+                        dataProcessor.getTimerService().schedule(this, 10, TimeUnit.MILLISECONDS);
+                    } else {
+                        LOG.log(Level.WARNING, "Cannot resume delayed commands on route " + getName(), e);
+                    }
+                }
             }
+        };
+        long delay = Math.max(0, nextDispatchNanos - System.nanoTime());
+        try {
+            dataProcessor.getTimerService().schedule(wakeup, delay, TimeUnit.NANOSECONDS);
+        } catch (RejectedExecutionException e) {
+            dispatchWakeupScheduled = false;
+            while(!delayedDispatches.isEmpty()) {
+                delayedDispatches.removeFirst().rejected().run();
+            }
+        }
+    }
+
+    private void drainDelayedDispatches() {
+        dispatchWakeupScheduled = false;
+        while(!delayedDispatches.isEmpty()) {
+            if(writingTracker != null) {
+                return;
+            }
+            if(nextDispatchNanos - System.nanoTime() > 0) {
+                scheduleDispatchWakeup();
+                return;
+            }
+            delayedDispatches.removeFirst().task().run();
+        }
+    }
+
+    private void rejectQueuedActivity(IActivityHandler.ActivityInvocation invocation, Instant time, boolean ownsLock) {
+        try {
+            reportActivityState(invocation.getActivityId(), invocation.getActivityOccurrenceId(), time,
+                    ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME,
+                    ActivityReportState.PENDING, ActivityOccurrenceState.TRANSMISSION);
+            reportActivityState(invocation.getActivityId(), invocation.getActivityOccurrenceId(), time,
+                    ActivityOccurrenceState.TRANSMISSION, ActivityOccurrenceReport.RELEASE_REPORT_NAME,
+                    ActivityReportState.FATAL, ActivityOccurrenceState.TRANSMISSION);
+        } finally {
+            if(ownsLock) {
+                connectionSequencer.release();
+            }
+        }
+    }
+
+    private record PendingDispatch(Runnable task, Runnable rejected) { }
+
+    private void submitWrite(CommandTracker tracker, byte[] command, long expectedGeneration,
+                             Runnable success, Consumer<Throwable> failure) throws IOException {
+        if(!(dataProcessor instanceof SocketDriver)) {
+            if(!writeToConnection(command, tracker, expectedGeneration)) {
+                throw new IOException("output stream not available");
+            }
+            success.run();
+            return;
+        }
+        writingTracker = tracker;
+        try {
+            Thread.ofVirtual().name("Socket route write " + getName()).start(() -> {
+                Throwable error = null;
+                try {
+                    if(!writeToConnection(command, tracker, expectedGeneration)) {
+                        error = new IOException("output stream not available");
+                    }
+                } catch (IOException | RuntimeException e) {
+                    error = e;
+                }
+                Throwable result = error;
+                try {
+                    executeControl(() -> completeWrite(tracker, result, success, failure));
+                } catch (RuntimeException e) {
+                    LOG.log(Level.WARNING, "Cannot complete write on route " + getName(), e);
+                }
+            });
+        } catch (RuntimeException e) {
+            writingTracker = null;
+            throw e;
+        }
+    }
+
+    private void completeWrite(CommandTracker tracker, Throwable error, Runnable success, Consumer<Throwable> failure) {
+        writingTracker = null;
+        try {
+            if(!tracker.isFinalized()) {
+                if(error == null) {
+                    success.run();
+                } else {
+                    failure.accept(error);
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Cannot finalize write on route " + getName(), e);
+            if(!tracker.isFinalized()) {
+                finalizeTracker(tracker);
+            }
+        } finally {
+            while(!delayedVerifications.isEmpty()) {
+                try {
+                    delayedVerifications.removeFirst().run();
+                } catch (RuntimeException e) {
+                    LOG.log(Level.WARNING, "Cannot process delayed verification on route " + getName(), e);
+                }
+            }
+            if(!delayedDispatches.isEmpty()) {
+                scheduleDispatchWakeup();
+            }
+        }
+    }
+
+    private void deferVerification(Runnable task) {
+        if(delayedVerifications.size() >= queueCapacity) {
+            getParentConnection().recordDroppedPdu();
+            LOG.warning("Verification backlog exceeded route capacity on " + getName());
+            getParentConnection().closeConnection();
+        } else {
+            delayedVerifications.addLast(task);
         }
     }
 
@@ -816,6 +1039,9 @@ public class RouteConfiguration {
         tracker.setSessionGeneration(getParentConnection().getSessionGeneration());
         tracker.setOwnsCommandLock(isCommandLock());
         tracker.validateCorrelation();
+        if(activeCommandTrackers.size() >= queueCapacity) {
+            throw new IOException("Too many outstanding commands on route " + getName());
+        }
         for(CommandTracker existing : activeCommandTrackers) {
             if(tracker.conflictsWith(existing)) {
                 throw new IOException("Ambiguous outstanding verification on route " + getName());
@@ -837,11 +1063,21 @@ public class RouteConfiguration {
     }
 
     private void startTimeoutTimer(CommandTracker tracker) {
-        Runnable timeoutTask = () -> {
-            try {
-                dataProcessor.execute(() -> timeout(tracker));
-            } catch (RuntimeException e) {
-                LOG.log(Level.WARNING, "Cannot schedule verification timeout on route " + getName(), e);
+        Runnable timeoutTask = new Runnable() {
+            @Override
+            public void run() {
+                if(!tracker.isAlive()) {
+                    return;
+                }
+                try {
+                    executeOnRoute(() -> timeout(tracker));
+                } catch (RejectedExecutionException e) {
+                    if(!dataProcessor.getTimerService().isShutdown()) {
+                        dataProcessor.getTimerService().schedule(this, 10, TimeUnit.MILLISECONDS);
+                    } else {
+                        LOG.log(Level.WARNING, "Cannot schedule verification timeout on route " + getName(), e);
+                    }
+                }
             }
         };
         tracker.registerTimeoutTask(this.dataProcessor.getTimerService().schedule(timeoutTask,
@@ -850,6 +1086,10 @@ public class RouteConfiguration {
 
     private void timeout(CommandTracker tracker) {
         if(tracker.getSessionGeneration() != 0 && !getParentConnection().isSessionCurrent(tracker.getSessionGeneration())) {
+            return;
+        }
+        if(writingTracker == tracker) {
+            deferVerification(() -> timeout(tracker));
             return;
         }
         if(LOG.isLoggable(Level.FINE)) {
@@ -889,7 +1129,7 @@ public class RouteConfiguration {
 
     public void dispose() {
         Instant time = Instant.now();
-        dataProcessor.execute(() -> internalDispose(time));
+        executeControl(() -> internalDispose(time));
     }
 
     private void internalDispose(Instant time) {
