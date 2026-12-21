@@ -7,6 +7,7 @@ import eu.dariolucia.reatmetric.api.processing.IActivityHandler;
 import eu.dariolucia.reatmetric.api.processing.input.ActivityProgress;
 import eu.dariolucia.reatmetric.api.value.ValueUtil;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
@@ -48,6 +49,57 @@ public class CommandTracker {
 
     long getSessionGeneration() {
         return sessionGeneration;
+    }
+
+    void validateCorrelation() throws IOException {
+        VerificationConfiguration verification = mapping.getVerification();
+        if(verification == null) {
+            return;
+        }
+        for(StageConfiguration stage : getVerificationStages()) {
+            if(stage.getMessageFieldIdName() != null) {
+                String field = verification.getFieldIdName();
+                Map<String, Object> values = encodedCommand.getSecond();
+                if(field == null || values == null || !values.containsKey(field) || values.get(field) == null) {
+                    throw new IOException("Missing outbound verification correlation ID");
+                }
+            }
+        }
+    }
+
+    boolean conflictsWith(CommandTracker other) {
+        if(sessionGeneration != other.sessionGeneration || mapping.getVerification() == null
+                || other.mapping.getVerification() == null) {
+            return false;
+        }
+        for(StageConfiguration left : getVerificationStages()) {
+            for(StageConfiguration right : other.getVerificationStages()) {
+                if(!Objects.equals(left.getMessage().getId(), right.getMessage().getId())) {
+                    continue;
+                }
+                String leftSecondary = left.getMessageSecondaryId();
+                String rightSecondary = right.getMessageSecondaryId();
+                if(leftSecondary != null && rightSecondary != null && !leftSecondary.equals(rightSecondary)) {
+                    continue;
+                }
+                if(left.getMessageFieldIdName() == null || right.getMessageFieldIdName() == null
+                        || !left.getMessageFieldIdName().equals(right.getMessageFieldIdName())) {
+                    return true;
+                }
+                Object leftId = encodedCommand.getSecond().get(mapping.getVerification().getFieldIdName());
+                Object rightId = other.encodedCommand.getSecond().get(other.mapping.getVerification().getFieldIdName());
+                if(leftId == null || rightId == null || Objects.deepEquals(leftId, rightId)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private List<StageConfiguration> getVerificationStages() {
+        List<StageConfiguration> stages = new ArrayList<>(mapping.getVerification().getAcceptance());
+        stages.addAll(mapping.getVerification().getExecution());
+        return stages;
     }
 
     synchronized void setOwnsCommandLock(boolean ownsCommandLock) {
@@ -251,6 +303,16 @@ public class CommandTracker {
         }
     }
 
+    boolean matchesMessage(String messageId, String secondaryId, Map<String, Object> decodedMessage, String route) {
+        if(ACCEPTANCE_STAGE_NAME.equals(currentlyOpenStage)) {
+            return processStage(mapping.getVerification().getAcceptance(), messageId, secondaryId, decodedMessage, route) != null;
+        }
+        if(EXECUTION_STAGE_NAME.equals(currentlyOpenStage)) {
+            return processStage(mapping.getVerification().getExecution(), messageId, secondaryId, decodedMessage, route) != null;
+        }
+        return false;
+    }
+
     private ActivityReportState processStage(List<StageConfiguration> stageConfigurationList, String messageId, String secondaryId, Map<String, Object> decodedMessage, String route) {
         for(StageConfiguration sc : stageConfigurationList) {
             boolean matching = false;
@@ -260,7 +322,7 @@ public class CommandTracker {
                     if(sc.getMessageFieldIdName() != null) {
                         Object commandId = decodedMessage.get(sc.getMessageFieldIdName());
                         Object originalId = this.encodedCommand.getSecond().get(mapping.getVerification().getFieldIdName());
-                        if(Objects.equals(commandId, originalId)) {
+                        if(commandId != null && originalId != null && Objects.deepEquals(commandId, originalId)) {
                             matching = true;
                         }
                     } else {

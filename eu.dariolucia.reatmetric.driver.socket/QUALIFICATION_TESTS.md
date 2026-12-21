@@ -93,3 +93,11 @@ exception, and an injected reporting failure interrupted cleanup of subsequent
 trackers. The offline module test command above passed all 49 tests after the
 fix, including acceptance-only, execution-only, two-stage and activity-driven
 trackers, timer cancellation and connection-usage cleanup.
+
+## 2026-12-21 — RMSOCK-013
+
+Before the fix, missing correlation IDs matched each other, binary IDs were
+compared by reference, and duplicate outstanding IDs were accepted. The
+offline module test command above passed all 53 tests after the fix, including
+missing/null/mismatched IDs, binary values, duplicate admission and ambiguous
+acknowledgements.

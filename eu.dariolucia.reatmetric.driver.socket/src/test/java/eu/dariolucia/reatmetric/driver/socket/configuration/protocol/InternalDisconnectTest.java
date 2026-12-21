@@ -110,8 +110,10 @@ class InternalDisconnectTest {
             ack.setId("ACK");
             StageConfiguration stage = new StageConfiguration();
             stage.setMessage(ack);
+            stage.setMessageFieldIdName("id");
             stage.setResult(ActivityReportState.OK);
             VerificationConfiguration verification = new VerificationConfiguration();
+            verification.setFieldIdName("id");
             verification.setTimeout(60);
             if (acceptance) {
                 verification.setAcceptance(List.of(stage));
@@ -127,7 +129,7 @@ class InternalDisconnectTest {
                     ? new IActivityHandler.ActivityInvocation(new LongUniqueId(5), 1, now, null,
                     "type", Map.of(), Map.of(), "disconnect-test", "test") : null;
             CommandTracker tracker = (CommandTracker) register.invoke(route, now, invocation, mapping,
-                    Pair.of(new byte[] {1}, Map.of()));
+                    Pair.of(new byte[] {1}, Map.of("id", trackers.size() + 1)));
             acquire.invoke(route, tracker);
             tracker.announceVerificationStages(processor);
             trackers.add(tracker);

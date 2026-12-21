@@ -546,6 +546,9 @@ usage released. Completion, timeout, failure and disconnection share the same si
 An unexpected transport loss marks pending activity verification for that session UNKNOWN. Queued acknowledgements,
 timeouts and outbound commands from a lost session do not apply to a later session.
 Internal commands have no activity occurrence to report; their pending verification is still retired on disconnect.
+Configured correlation IDs must be present and non-null in both the command and acknowledgement. Values are compared
+by type and value; arrays are compared by contents. Outstanding commands with overlapping verification messages must
+have distinct correlation IDs. Uncorrelated verification is single-flight; broadcast acknowledgement is not supported.
 
 Both the *<acceptance>* and *<execution>* elements have the following structure:
 

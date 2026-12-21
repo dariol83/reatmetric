@@ -303,21 +303,18 @@ public class RouteConfiguration {
         }
         String key = messageId + "_" + secondaryId;
         List<CommandTracker> trackerList = this.progressMessageId2commandTracker.get(key);
-        List<CommandTracker> toBeRemoved = new LinkedList<>();
+        CommandTracker matchingTracker = null;
         for(CommandTracker tracker : trackerList) {
-            // Send message to tracker: if verification is completed, timeout timer is cancelled and true is returned
-            boolean verificationCompleted = tracker.messageReceived(dataProcessor, time, messageId, secondaryId, decodedMessage, route);
-            if(verificationCompleted) {
-                if(LOG.isLoggable(Level.FINE)) {
-                    LOG.log(Level.FINE, String.format("Verification lifecycle for command %s on route %s completed", tracker.getId(), route));
+            if(tracker.matchesMessage(messageId, secondaryId, decodedMessage, route)) {
+                if(matchingTracker != null) {
+                    LOG.warning("Ambiguous verification message " + messageId + " on route " + getName());
+                    return;
                 }
-                // Add tracker for removal
-                toBeRemoved.add(tracker);
+                matchingTracker = tracker;
             }
         }
-        // Remove fully verified trackers
-        for(CommandTracker tracker : toBeRemoved) {
-            finalizeTracker(tracker);
+        if(matchingTracker != null && matchingTracker.messageReceived(dataProcessor, time, messageId, secondaryId, decodedMessage, route)) {
+            finalizeTracker(matchingTracker);
         }
     }
 
@@ -576,9 +573,9 @@ public class RouteConfiguration {
     }
 
     private void internalDispatch(Instant time, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand, long expectedGeneration) {
-        // ... create a dummy tracker
-        CommandTracker tracker = registerToVerifier(time, null, mapping, encodedCommand);
+        CommandTracker tracker = null;
         try {
+            tracker = registerToVerifier(time, null, mapping, encodedCommand);
             // If connection is on demand, start connector if connectionUsage = 0, mark connector as connectionUsage +1.
             acquireConnectionUsage(tracker);
             // Connection should be open: write command to connector
@@ -593,7 +590,11 @@ public class RouteConfiguration {
         } catch (IOException e) {
             LOG.log(Level.SEVERE, String.format("Cannot transmit command [%s,%s] on route %s for internal dispatch: %s", mapping.getMessageDefinition().getId(), Objects.toString(mapping.getSecondaryId(),""), getName(), e.getMessage()), e);
             // connectionUsage -1, close connector if on demand and connectionUsage = 0
-            finalizeTracker(tracker);
+            if(tracker != null) {
+                finalizeTracker(tracker);
+            } else if(isCommandLock()) {
+                connectionSequencer.release();
+            }
         }
     }
 
@@ -629,9 +630,9 @@ public class RouteConfiguration {
         reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
                 ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.PENDING,
                 ActivityOccurrenceState.TRANSMISSION);
-        // Register to verification if acceptance/execution stages are defined
-        CommandTracker tracker = registerToVerifier(time, activityInvocation, mapping, encodedCommand);
+        CommandTracker tracker = null;
         try {
+            tracker = registerToVerifier(time, activityInvocation, mapping, encodedCommand);
             // If connection is on demand, start connector if connectionUsage = 0, mark connector as connectionUsage +1.
             acquireConnectionUsage(tracker);
             // If no connection at this stage, bye
@@ -668,7 +669,11 @@ public class RouteConfiguration {
                     ActivityOccurrenceState.TRANSMISSION, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
                     ActivityOccurrenceState.TRANSMISSION);
             // connectionUsage -1, close connector if on demand and connectionUsage = 0
-            finalizeTracker(tracker);
+            if(tracker != null) {
+                finalizeTracker(tracker);
+            } else if(isCommandLock()) {
+                connectionSequencer.release();
+            }
         }
     }
 
@@ -760,7 +765,7 @@ public class RouteConfiguration {
                 : getParentConnection().writeMessage(encodedCommand, generation);
     }
 
-    private CommandTracker registerToVerifier(Instant time, IActivityHandler.ActivityInvocation activityInvocation, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand) {
+    private CommandTracker registerToVerifier(Instant time, IActivityHandler.ActivityInvocation activityInvocation, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand) throws IOException {
         if(LOG.isLoggable(Level.FINE)) {
             LOG.log(Level.FINE, String.format("Registering outbound message %s on route %s to verifier", mapping.getId(), getName()));
         }
@@ -768,6 +773,12 @@ public class RouteConfiguration {
         CommandTracker tracker = new CommandTracker(time, activityInvocation, mapping, encodedCommand, getName());
         tracker.setSessionGeneration(getParentConnection().getSessionGeneration());
         tracker.setOwnsCommandLock(isCommandLock());
+        tracker.validateCorrelation();
+        for(CommandTracker existing : activeCommandTrackers) {
+            if(tracker.conflictsWith(existing)) {
+                throw new IOException("Ambiguous outstanding verification on route " + getName());
+            }
+        }
         // Register in the tracker list
         activeCommandTrackers.add(tracker);
         if(mapping.getVerification() != null) {
