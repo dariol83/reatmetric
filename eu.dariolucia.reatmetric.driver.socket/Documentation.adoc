@@ -462,6 +462,7 @@ Each expression evaluation has its own script and variables; state is not retain
 or two input names that normalize to the same variable causes the computation to fail.
 Computed values belong to their inbound mapping and do not alter the decoded fields used by other mappings or command
 verification. If a computation fails, that mapping does not inject parameters or raise events for the message.
+Messages without a matching command-verification subscriber are processed normally and ignored by verification.
 * List of *<inject>* elements (optional): each element maps a field by name to the corresponding parameter in the processing
 model. It has the following structure:
 ** Attribute _name_ (mandatory, string): the name of the field to map.

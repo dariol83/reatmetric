@@ -378,6 +378,9 @@ public class RouteConfiguration {
         }
         String key = messageId + "_" + secondaryId;
         List<CommandTracker> trackerList = this.progressMessageId2commandTracker.get(key);
+        if(trackerList == null || trackerList.isEmpty()) {
+            return;
+        }
         CommandTracker matchingTracker = null;
         for(CommandTracker tracker : trackerList) {
             if(tracker.matchesMessage(messageId, secondaryId, decodedMessage, route)) {

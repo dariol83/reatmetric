@@ -151,3 +151,9 @@ JUnit reproduced modification of wire fields across mappings and injection of
 an original value after a computed-field failure. Each mapping now evaluates
 its own copy and skips injection if a computation fails.
 The socket-module offline Maven test run passed all 79 tests.
+
+## RMSOCK-014 telemetry without verification subscribers
+
+JUnit reproduced an exception for telemetry received before any command
+registration. Verification now ignores messages without candidate trackers.
+The socket-module offline Maven test run passed all 80 tests.
