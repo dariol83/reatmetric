@@ -48,6 +48,8 @@ import org.snmp4j.transport.DefaultUdpTransportMapping;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.ObjectOutputStream;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.rmi.RemoteException;
 import java.time.Instant;
 import java.util.*;
@@ -356,16 +358,23 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private PDU encodeSetRequest(IActivityHandler.ActivityInvocation activityInvocation) {
         try {
             PDU pdu = new PDU();
-            String oid = activityInvocation.getArguments().get("OID").toString();
+            Object oidArgument = activityInvocation.getArguments().get("OID");
+            if (!(oidArgument instanceof String oid) || !oid.matches("[0-9]+(\\.[0-9]+)+")) {
+                throw new IllegalArgumentException("OID must be a dotted numeric OID");
+            }
             OID theOid = new OID(oid);
+            if (!theOid.isValid()) {
+                throw new IllegalArgumentException("invalid OID");
+            }
             Object value = activityInvocation.getArguments().get("Value");
             Variable theVar;
             if(value == null) {
-                theVar = new Null();
+                throw new IllegalArgumentException("Value is required");
             } else if(value instanceof String) {
                 theVar = new OctetString((String) value);
-            } else if(value instanceof Number) {
-                theVar = new Integer32(((Number) value).intValue());
+            } else if (value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long
+                    || value instanceof BigInteger || value instanceof BigDecimal || value instanceof Float || value instanceof Double) {
+                theVar = new Integer32(new BigDecimal(value.toString()).intValueExact());
             } else {
                 throw new IllegalArgumentException("value type " + value.getClass().getSimpleName() + " not supported");
             }

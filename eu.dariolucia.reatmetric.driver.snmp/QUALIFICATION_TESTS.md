@@ -7,3 +7,5 @@
 - 2026-12-21, RMSNMP-003: SnmpPollResponseTest reproduced injection of a genErr response before the fix; it and the existing SNMP tests pass after the change. Controlled responses do not establish live-agent interoperability.
 
 - 2026-12-21, RMSNMP-004: OidEntryExceptionTest reproduced conversion of Null to integer 5 before the fix. All mapping types now reject null and exception syntax; the targeted and existing SNMP tests pass.
+
+- 2026-12-21, RMSNMP-005: SnmpSetEncodingTest reproduced Integer32 overflow before the fix. Boundary, overflow, fractional, non-finite, missing value, malformed OID and string cases pass after the change; the existing SNMP tests also pass.
