@@ -183,7 +183,9 @@ public class RouteConfiguration {
     private volatile CommandTracker lastDispatchedCommand = null;
 
     @XmlTransient
-    private final Map<String, List<CommandTracker>> progressMessageId2commandTracker = new TreeMap<>();
+    private final Map<VerificationKey, List<CommandTracker>> progressMessageId2commandTracker = new HashMap<>();
+
+    record VerificationKey(String messageId, String secondaryId) { }
 
     @XmlTransient
     private final List<CommandTracker> activeCommandTrackers = new CopyOnWriteArrayList<>();
@@ -369,7 +371,8 @@ public class RouteConfiguration {
         }
         // No mapping? Message ignored for injection, check for verification
         String verificationSecondaryId = secondaryId;
-        if(writingTracker != null && progressMessageId2commandTracker.containsKey(messageId + "_" + Objects.toString(secondaryId, ""))) {
+        if(writingTracker != null && (progressMessageId2commandTracker.containsKey(new VerificationKey(messageId, Objects.toString(secondaryId, "")))
+                || progressMessageId2commandTracker.containsKey(new VerificationKey(messageId, null)))) {
             Map<String, Object> savedMessage = new LinkedHashMap<>(decodedMessage);
             deferVerification(() -> {
                 if(getParentConnection().isSessionCurrent(generation)) {
@@ -411,11 +414,14 @@ public class RouteConfiguration {
         if(secondaryId == null) {
             secondaryId = "";
         }
-        String key = messageId + "_" + secondaryId;
-        List<CommandTracker> trackerList = this.progressMessageId2commandTracker.get(key);
-        if(trackerList == null || trackerList.isEmpty()) {
+        List<CommandTracker> exact = this.progressMessageId2commandTracker.get(new VerificationKey(messageId, secondaryId));
+        List<CommandTracker> wildcard = this.progressMessageId2commandTracker.get(new VerificationKey(messageId, null));
+        if((exact == null || exact.isEmpty()) && (wildcard == null || wildcard.isEmpty())) {
             return;
         }
+        Set<CommandTracker> trackerList = new LinkedHashSet<>();
+        if(exact != null) trackerList.addAll(exact);
+        if(wildcard != null) trackerList.addAll(wildcard);
         CommandTracker matchingTracker = null;
         for(CommandTracker tracker : trackerList) {
             if(tracker.matchesMessage(messageId, secondaryId, decodedMessage, route)) {
@@ -1047,9 +1053,9 @@ public class RouteConfiguration {
         }
         activeCommandTrackers.remove(tracker);
         if(tracker.getMapping().getVerification() != null) {
-            Set<String> progressMessagesId = tracker.getProgressMessageIds();
+            Set<VerificationKey> progressMessagesId = tracker.getProgressMessageKeys();
             // Remove trackers
-            for (String s : progressMessagesId) {
+            for (VerificationKey s : progressMessagesId) {
                 List<CommandTracker> trackers = this.progressMessageId2commandTracker.computeIfAbsent(s, a -> new LinkedList<>());
                 trackers.remove(tracker);
             }
@@ -1114,8 +1120,8 @@ public class RouteConfiguration {
         try {
             if(mapping.getVerification() != null) {
                 // Get the list of messages potentially affecting the verification of this command and register this tracker there
-                Set<String> progressMessagesId = tracker.getProgressMessageIds();
-                for(String s : progressMessagesId) {
+                Set<VerificationKey> progressMessagesId = tracker.getProgressMessageKeys();
+                for(VerificationKey s : progressMessagesId) {
                     List<CommandTracker> trackers = this.progressMessageId2commandTracker.computeIfAbsent(s, a -> new LinkedList<>());
                     trackers.add(tracker);
                 }

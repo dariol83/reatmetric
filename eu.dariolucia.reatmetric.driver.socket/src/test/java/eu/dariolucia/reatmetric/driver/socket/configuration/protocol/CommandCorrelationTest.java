@@ -112,15 +112,16 @@ class CommandCorrelationTest {
         Field indexField = RouteConfiguration.class.getDeclaredField("progressMessageId2commandTracker");
         indexField.setAccessible(true);
         @SuppressWarnings("unchecked")
-        Map<String, List<CommandTracker>> index = (Map<String, List<CommandTracker>>) indexField.get(route);
-        index.put("ACK_", new ArrayList<>(List.of(first, second)));
+        Map<RouteConfiguration.VerificationKey, List<CommandTracker>> index = (Map<RouteConfiguration.VerificationKey, List<CommandTracker>>) indexField.get(route);
+        RouteConfiguration.VerificationKey key = new RouteConfiguration.VerificationKey("ACK", null);
+        index.put(key, new ArrayList<>(List.of(first, second)));
         Method acknowledge = RouteConfiguration.class.getDeclaredMethod("internalVerifyAcknowledgement",
                 Instant.class, String.class, String.class, Map.class, byte[].class, String.class);
         acknowledge.setAccessible(true);
         acknowledge.invoke(route, Instant.now(), "ACK", null, Map.of("id", 7), new byte[0], "ambiguous");
         assertTrue(first.isAlive());
         assertTrue(second.isAlive());
-        assertEquals(2, index.get("ACK_").size());
+        assertEquals(2, index.get(key).size());
     }
 
     private static boolean receives(Map<String, Object> command, Map<String, Object> acknowledgement) {

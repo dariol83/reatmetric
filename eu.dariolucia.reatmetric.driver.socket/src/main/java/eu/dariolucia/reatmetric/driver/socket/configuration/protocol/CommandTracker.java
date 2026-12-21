@@ -145,25 +145,18 @@ public class CommandTracker {
 
     public Set<String> getProgressMessageIds() {
         Set<String> theMessages = new LinkedHashSet<>();
-        for(StageConfiguration sc : this.mapping.getVerification().getAcceptance()) {
-            String message = sc.getMessage().getId();
-            if(sc.getMessageSecondaryId() != null) {
-                message += "_" + sc.getMessageSecondaryId();
-            } else {
-                message += "_";
-            }
-            theMessages.add(message);
-        }
-        for(StageConfiguration sc : this.mapping.getVerification().getExecution()) {
-            String message = sc.getMessage().getId();
-            if(sc.getMessageSecondaryId() != null) {
-                message += "_" + sc.getMessageSecondaryId();
-            } else {
-                message += "_";
-            }
-            theMessages.add(message);
+        for(RouteConfiguration.VerificationKey key : getProgressMessageKeys()) {
+            theMessages.add(key.messageId() + "_" + Objects.toString(key.secondaryId(), ""));
         }
         return theMessages;
+    }
+
+    Set<RouteConfiguration.VerificationKey> getProgressMessageKeys() {
+        Set<RouteConfiguration.VerificationKey> keys = new LinkedHashSet<>();
+        for(StageConfiguration stage : getVerificationStages()) {
+            keys.add(new RouteConfiguration.VerificationKey(stage.getMessage().getId(), stage.getMessageSecondaryId()));
+        }
+        return keys;
     }
 
     public Instant getTime() {

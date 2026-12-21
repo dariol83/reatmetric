@@ -215,3 +215,9 @@ write lasting longer than the verification interval. Registration remains early;
 the timer starts after successful transmission and early acknowledgements wait for
 write completion. Events are resolved in route queue order.
 The socket-module offline Maven test run passed all 94 tests.
+
+## RMSOCK-029 binary verification wildcard
+
+JUnit reproduced failure to match a binary secondary ID against a wildcard
+stage. Exact and wildcard lookups now share typed keys and deduplicate trackers.
+The socket-module offline Maven test run passed all 96 tests.
