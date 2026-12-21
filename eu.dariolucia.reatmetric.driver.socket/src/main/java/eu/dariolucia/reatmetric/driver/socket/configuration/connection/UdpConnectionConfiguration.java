@@ -47,6 +47,15 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
     private final byte[] buffer = new byte[65536];
 
     @Override
+    protected synchronized void setOpen(boolean running) {
+        super.setOpen(running);
+        DatagramSocket currentSocket = this.socket;
+        if(!running && currentSocket != null) {
+            currentSocket.close();
+        }
+    }
+
+    @Override
     protected void connectionLoop() {
         boolean suppressFailure = false;
         while(isOpen()) {
@@ -57,21 +66,27 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
                 try {
                     readAndForward();
                 } catch (Exception e) {
-                    LOG.log(Level.WARNING, String.format("%s: error while reading from connection to %s:%d: %s", getName(), getHost(), getRemotePort(), e.getMessage()), e);
+                    if(isOpen()) {
+                        LOG.log(Level.WARNING, String.format("%s: error while reading from connection to %s:%d: %s", getName(), getHost(), getRemotePort(), e.getMessage()), e);
+                    }
                     // Cleanup and retry immediately
                     cleanup();
                 }
             } catch (Exception e) {
-                if(!suppressFailure) {
+                if(isOpen() && !suppressFailure) {
                     LOG.log(Level.WARNING, String.format("%s: cannot establish connection to %s:%d: %s", getName(), getHost(), getRemotePort(), e.getMessage()), e);
                     // Suppress failure, avoid spamming
                     suppressFailure = true;
                 }
                 // Wait and retry (hardcoded for now)
-                try {
-                    Thread.sleep(5000);
-                } catch (InterruptedException ex) {
-                    // Ignore
+                if(isOpen()) {
+                    try {
+                        Thread.sleep(5000);
+                    } catch (InterruptedException ex) {
+                        if(isOpen()) {
+                            LOG.log(Level.FINE, "UDP connection retry interrupted", ex);
+                        }
+                    }
                 }
             }
         }
@@ -86,7 +101,7 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
         }
         try {
             // Read the message
-            byte[] message = readFromSocket(this.socket);
+            byte[] message = readFromSocket(is);
             // At this stage, whatever other exception you might have, it is not related to the connection, so log and go ahead
             forwardToRoute(message);
         } catch (SocketTimeoutException e) {
@@ -117,6 +132,7 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
                 if(getRxBuffer() > 0) {
                     s.setReceiveBufferSize(getRxBuffer());
                 }
+                s.setSoTimeout(getTimeout());
                 s.bind(new InetSocketAddress(getLocalPort()));
                 s.connect(InetAddress.getByName(getHost()), getRemotePort());
                 this.socket = s;

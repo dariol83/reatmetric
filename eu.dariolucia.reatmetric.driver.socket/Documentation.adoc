@@ -326,7 +326,9 @@ expired.
 port. A UDP connection accepts datagrams only from the configured host and remote port.
 * _ascii-encoding_ (optional, enum: US_ASCII, ISO_8859_1, UTF_8, UTF_16, default: US_ASCII): the ASCII encoding to be used
 when interpreting bytes from the connection and encoding messages.
-* _timeout_ (optional, integer, default: 5000): socket timeout in milliseconds, affecting socket reading and connection timeout.
+* _timeout_ (optional, integer, default: 5000): socket timeout in milliseconds, affecting socket reads and TCP connection
+establishment. A value of 0 means no timeout. Closing a UDP connection closes its socket to unblock an idle receive; if
+the reader does not stop within five seconds, closure fails and reopening is refused until closure is successfully retried.
 * _tx-buffer_ (optional, integer, default: 0): transmit buffer in bytes, 0 means use operating system default.
 * _rx-buffer_ (optional, integer, default: 0): reception buffer in bytes, 0 means use operating system default.
 

@@ -31,6 +31,7 @@ import java.util.logging.Logger;
 public abstract class AbstractConnectionConfiguration {
 
     private static final Logger LOG = Logger.getLogger(AbstractConnectionConfiguration.class.getName());
+    private static final long STOP_TIMEOUT_MILLIS = 5000;
 
     @XmlID
     @XmlAttribute(name = "name", required = true)
@@ -211,6 +212,9 @@ public abstract class AbstractConnectionConfiguration {
         if(isOpen()) {
             return;
         }
+        if(this.readingThread != null) {
+            throw new IllegalStateException("Connection " + getName() + " is still stopping");
+        }
         if(LOG.isLoggable(Level.FINE)) {
             LOG.log(Level.FINE, String.format("Opening connection %s (route %s)", getName(), getRoute().getName()));
         }
@@ -230,16 +234,17 @@ public abstract class AbstractConnectionConfiguration {
         if(LOG.isLoggable(Level.FINE)) {
             LOG.log(Level.FINE, String.format("Request to close connection %s (route %s)", getName(), getRoute().getName()));
         }
-        Thread oldReadingThread = null;
+        Thread oldReadingThread;
         synchronized (this) {
             if (isOpen()) {
                 if (getInit() == InitType.CONNECTOR) {
                     getRoute().stopDispatchingOfPeriodicCommands();
                 }
                 setOpen(false);
-                oldReadingThread = this.readingThread;
+            }
+            oldReadingThread = this.readingThread;
+            if(oldReadingThread != null) {
                 oldReadingThread.interrupt();
-                this.readingThread = null;
             }
         }
         if(LOG.isLoggable(Level.FINE)) {
@@ -248,13 +253,22 @@ public abstract class AbstractConnectionConfiguration {
         // Cleanup
         if(oldReadingThread != null) {
             try {
-                oldReadingThread.join();
+                oldReadingThread.join(STOP_TIMEOUT_MILLIS);
             } catch (InterruptedException e) {
-                // Ignore
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while stopping connection " + getName(), e);
+            }
+            if(oldReadingThread.isAlive()) {
+                throw new IllegalStateException("Connection " + getName() + " did not stop within " + STOP_TIMEOUT_MILLIS + " ms");
             }
         }
         // Reset route status
         getRoute().notifyConnectionDisconnection();
+        synchronized (this) {
+            if(this.readingThread == oldReadingThread) {
+                this.readingThread = null;
+            }
+        }
     }
 
     public abstract boolean writeMessage(byte[] message) throws IOException;

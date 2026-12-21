@@ -8,3 +8,11 @@ the ephemeral-port case passed. After the fix, `mvn -o -f
 eu.dariolucia.reatmetric.driver.socket/pom.xml test` compiled the module and
 passed all six tests, including bidirectional datagram exchange on explicit and
 ephemeral local ports.
+
+## 2026-12-21 — RMSOCK-002
+
+The idle UDP shutdown tests failed before the fix for both zero and positive
+receive timeouts because the reader remained blocked. After the fix, the
+offline module test command above passed all nine tests. Coverage includes
+close and immediate reopen, configured receive timeouts, expected-close log
+suppression, and a reader that exceeds the five-second stop deadline.
