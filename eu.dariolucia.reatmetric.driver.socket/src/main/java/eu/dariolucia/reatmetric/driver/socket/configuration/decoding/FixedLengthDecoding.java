@@ -48,6 +48,7 @@ public class FixedLengthDecoding implements IDecodingStrategy {
         if(length <= 0) {
             throw new IOException("Fixed frame length must be positive");
         }
+        PduSizeLimit.check(configuration, length);
         byte[] data = is.readNBytes(length);
         if(data.length == 0) {
             throw new EOFException("End of stream");

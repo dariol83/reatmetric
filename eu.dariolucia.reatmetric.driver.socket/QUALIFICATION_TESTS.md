@@ -53,3 +53,12 @@ The length-field tests reproduced unsigned-shift, narrowing, configuration and
 zero-body defects before the fix. The offline module test command above passed
 all 30 tests after the fix, covering both byte orders and field widths 1–8,
 mask/shift/offset combinations, header inclusion and invalid lengths.
+
+## 2026-12-21 — RMSOCK-008
+
+Before the fix, all four TCP strategies accepted PDUs above 1 MiB, and idle or
+continuously arriving partial PDUs could exceed an assembly deadline. The
+offline module test command above passed all 38 tests after the fix. Coverage
+includes configured size boundaries, early length rejection, UDP discard and
+counting, deadline expiry with and without a socket timeout, and reopening a
+TCP connection to receive a complete PDU after a deadline violation.

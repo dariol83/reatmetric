@@ -46,6 +46,43 @@ class UdpConnectionConfigurationTest {
         exchangeDatagrams(0);
     }
 
+    @Test
+    void dropsOversizedDatagramsAndKeepsTheSessionUsable() throws Exception {
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        try (DatagramSocket peer = new DatagramSocket(0, loopback)) {
+            peer.setSoTimeout(2000);
+            BlockingQueue<byte[]> received = new LinkedBlockingQueue<>();
+            RouteConfiguration route = new RouteConfiguration() {
+                @Override
+                public void onBinaryMessageReceived(byte[] message) {
+                    received.add(message);
+                }
+            };
+            UdpConnectionConfiguration connection = new UdpConnectionConfiguration();
+            connection.setName("limited-udp");
+            connection.setInit(InitType.ON_DEMAND);
+            connection.setProtocol(ProtocolType.BINARY);
+            connection.setRoute(route);
+            connection.setHost(loopback.getHostAddress());
+            connection.setRemotePort(peer.getLocalPort());
+            connection.setMaxPduSize(4);
+            connection.openConnection();
+            try {
+                assertTrue(connection.waitForActive(1500));
+                assertTrue(connection.writeMessage(new byte[] {1}));
+                DatagramPacket request = new DatagramPacket(new byte[8], 8);
+                peer.receive(request);
+                peer.send(new DatagramPacket(new byte[] {1, 2, 3, 4, 5}, 5, loopback, request.getPort()));
+                peer.send(new DatagramPacket(new byte[] {6, 7, 8, 9}, 4, loopback, request.getPort()));
+                assertArrayEquals(new byte[] {6, 7, 8, 9}, received.poll(2, TimeUnit.SECONDS));
+                assertEquals(1, connection.getRejectedPduCount());
+                assertTrue(connection.isActive());
+            } finally {
+                connection.closeConnection();
+            }
+        }
+    }
+
     private void exchangeDatagrams(int configuredPort) throws Exception {
         InetAddress loopback = InetAddress.getLoopbackAddress();
         try (DatagramSocket peer = new DatagramSocket(0, loopback)) {

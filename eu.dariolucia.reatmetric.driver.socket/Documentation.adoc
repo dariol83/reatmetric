@@ -332,11 +332,19 @@ the reader does not stop within five seconds, closure fails and reopening is ref
 Only one session can own a connection at a time: an in-progress TCP connect is closed when shutdown begins, and a new
 session cannot start until the previous reader and route reset have completed.
 For TCP, an idle read timeout leaves the connection open. Once a PDU has started, subsequent read timeouts do not discard
-its already received bytes; assembly continues until the PDU is complete or the connection is closed.
+its already received bytes; assembly continues until completion, the assembly deadline, or connection closure. For
+binary delimiter framing, the deadline starts when searching for the start sequence receives its first byte. PDU limit
+violations increment the connection's rejected-PDU count and are logged without payload contents.
 An orderly TCP end of stream disconnects the session. A stream ending inside a PDU is a framing error and no partial PDU
 is delivered; the connection follows its normal retry policy.
 * _tx-buffer_ (optional, integer, default: 0): transmit buffer in bytes, 0 means use operating system default.
 * _rx-buffer_ (optional, integer, default: 0): reception buffer in bytes, 0 means use operating system default.
+* _max-pdu-size_ (optional, positive integer, default: 1048576): maximum complete PDU size in bytes, including framing
+and headers. TCP sessions reconnect after an oversized PDU; oversized UDP datagrams are discarded.
+* _pdu-assembly-timeout_ (optional, positive integer, default: 30000): maximum TCP PDU assembly time in milliseconds
+after the first byte is read. This limit also applies when the socket read timeout is 0.
+
+Existing deployments whose PDUs can exceed 1 MiB or take longer than 30 seconds to assemble must configure larger limits.
 
 For *<tcp>* connections only, the following two attributes are additionally defined:
 

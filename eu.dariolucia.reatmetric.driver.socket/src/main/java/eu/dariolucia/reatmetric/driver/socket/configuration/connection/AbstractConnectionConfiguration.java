@@ -24,6 +24,7 @@ import jakarta.xml.bind.annotation.*;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -69,6 +70,12 @@ public abstract class AbstractConnectionConfiguration {
 
     @XmlAttribute(name = "rx-buffer")
     private int rxBuffer = 0; // use OS default
+
+    @XmlAttribute(name = "max-pdu-size")
+    private int maxPduSize = 1024 * 1024;
+
+    @XmlAttribute(name = "pdu-assembly-timeout")
+    private int pduAssemblyTimeout = 30000;
 
     @XmlElements({
             @XmlElement(name="datagramDecoding",type= DatagramDecoding.class),
@@ -164,6 +171,22 @@ public abstract class AbstractConnectionConfiguration {
         this.rxBuffer = rxBuffer;
     }
 
+    public int getMaxPduSize() {
+        return maxPduSize;
+    }
+
+    public void setMaxPduSize(int maxPduSize) {
+        this.maxPduSize = maxPduSize;
+    }
+
+    public int getPduAssemblyTimeout() {
+        return pduAssemblyTimeout;
+    }
+
+    public void setPduAssemblyTimeout(int pduAssemblyTimeout) {
+        this.pduAssemblyTimeout = pduAssemblyTimeout;
+    }
+
     public IDecodingStrategy getDecodingStrategy() {
         return decodingStrategy;
     }
@@ -196,6 +219,9 @@ public abstract class AbstractConnectionConfiguration {
     private final AtomicBoolean active = new AtomicBoolean(false);
 
     @XmlTransient
+    private final AtomicLong rejectedPduCount = new AtomicLong();
+
+    @XmlTransient
     private volatile boolean running;
 
     @XmlTransient
@@ -214,6 +240,9 @@ public abstract class AbstractConnectionConfiguration {
     public synchronized void openConnection() {
         if(isOpen()) {
             return;
+        }
+        if(maxPduSize <= 0 || pduAssemblyTimeout <= 0) {
+            throw new IllegalStateException("PDU size and assembly timeout must be positive");
         }
         if(this.closingThread != null || this.readingThread != null) {
             throw new IllegalStateException("Connection " + getName() + " is still stopping");
@@ -335,6 +364,14 @@ public abstract class AbstractConnectionConfiguration {
 
     public boolean isActive() {
         return active.get();
+    }
+
+    public long getRejectedPduCount() {
+        return rejectedPduCount.get();
+    }
+
+    protected void recordRejectedPdu() {
+        rejectedPduCount.incrementAndGet();
     }
 
     protected void forwardToRoute(byte[] message) {

@@ -63,6 +63,7 @@ public class BinaryDelimiterDecoding implements IDecodingStrategy {
     public byte[] readMessage(InputStream is, AbstractConnectionConfiguration configuration) throws IOException {
         DelimiterMatcher startMatcher = new DelimiterMatcher(this.startSequence);
         DelimiterMatcher endMatcher = new DelimiterMatcher(this.endSequence);
+        PduSizeLimit.check(configuration, this.startSequence.length);
         ByteArrayOutputStream buff = new ByteArrayOutputStream();
         boolean startSequenceEncountered = false;
         // Look for the start of the message
@@ -82,6 +83,7 @@ public class BinaryDelimiterDecoding implements IDecodingStrategy {
             if (byteRead == -1) {
                 throw new IOException("Incomplete binary-delimited PDU");
             }
+            PduSizeLimit.check(configuration, (long) buff.size() + 1);
             buff.write(byteRead);
             if(endMatcher.accept((byte) byteRead)) {
                 return buff.toByteArray();

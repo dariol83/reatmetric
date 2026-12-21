@@ -68,6 +68,7 @@ public class AsciiDelimiterDecoding implements IDecodingStrategy {
                 byte theByte = (byte) (byteRead & 0xFF);
                 endOfStreamReached = matcher.accept(theByte);
                 // Add the byte to the output
+                PduSizeLimit.check(configuration, (long) buff.size() + 1);
                 buff.write(theByte);
             }
         }

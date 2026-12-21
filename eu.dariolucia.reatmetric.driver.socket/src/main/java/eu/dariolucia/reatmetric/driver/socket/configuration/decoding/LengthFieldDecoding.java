@@ -129,6 +129,7 @@ public class LengthFieldDecoding implements IDecodingStrategy {
                 || this.fieldRightShift < 0 || this.fieldRightShift > 63) {
             throw new IOException("Invalid length-field configuration");
         }
+        PduSizeLimit.check(configuration, (long) this.headerNbBytesToSkip + this.fieldLength);
         ByteArrayOutputStream buff = new ByteArrayOutputStream();
         // Read (and skip) the headerNbBytesToSkip bytes, if > 0
         if(this.headerNbBytesToSkip > 0) {
@@ -192,6 +193,7 @@ public class LengthFieldDecoding implements IDecodingStrategy {
         if(lengthValue < 0 || lengthValue > Integer.MAX_VALUE - headerLength) {
             throw new IOException("Invalid or unsupported PDU length: " + lengthValue);
         }
+        PduSizeLimit.check(configuration, headerLength + lengthValue);
         // Read the message
         byte[] restOfMessage = is.readNBytes((int) lengthValue);
         if(restOfMessage.length != lengthValue) {

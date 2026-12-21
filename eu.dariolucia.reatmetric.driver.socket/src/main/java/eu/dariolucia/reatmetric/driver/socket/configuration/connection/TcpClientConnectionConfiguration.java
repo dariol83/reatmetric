@@ -17,6 +17,7 @@
 
 package eu.dariolucia.reatmetric.driver.socket.configuration.connection;
 
+import eu.dariolucia.reatmetric.driver.socket.configuration.decoding.PduLimitException;
 import jakarta.xml.bind.annotation.XmlAccessType;
 import jakarta.xml.bind.annotation.XmlAccessorType;
 import jakarta.xml.bind.annotation.XmlAttribute;
@@ -30,6 +31,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -101,6 +103,9 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
                     readAndForward();
                 } catch (Exception e) {
                     if(isOpen()) {
+                        if(e instanceof PduLimitException) {
+                            recordRejectedPdu();
+                        }
                         Level level = e instanceof EOFException ? Level.FINE : Level.WARNING;
                         LOG.log(level, String.format("%s: error while reading from connection to %s:%d: %s", getName(), getHost(), getRemotePort(), e.getMessage()), e);
                     }
@@ -142,7 +147,8 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
         }
         try {
             // Read the message
-            byte[] message = getDecodingStrategy().readMessage(new FrameInputStream(is), this);
+            byte[] message = getDecodingStrategy().readMessage(
+                    new FrameInputStream(is, this.socket, getTimeout(), getPduAssemblyTimeout()), this);
             // At this stage, whatever other exception you might have, it is not related to the connection, so log and go ahead
             forwardToRoute(message);
         } catch (SocketTimeoutException e) {
@@ -159,17 +165,26 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
     private static final class FrameInputStream extends FilterInputStream {
 
         private boolean started;
+        private final Socket socket;
+        private final int idleTimeout;
+        private final long assemblyTimeoutNanos;
+        private long deadline;
+        private int currentTimeout = -1;
 
-        private FrameInputStream(InputStream input) {
+        private FrameInputStream(InputStream input, Socket socket, int idleTimeout, int assemblyTimeout) {
             super(input);
+            this.socket = socket;
+            this.idleTimeout = idleTimeout;
+            this.assemblyTimeoutNanos = TimeUnit.MILLISECONDS.toNanos(assemblyTimeout);
         }
 
         @Override
         public int read() throws IOException {
             while(true) {
+                prepareRead();
                 try {
                     int value = in.read();
-                    started |= value >= 0;
+                    recordRead(value >= 0 ? 1 : 0);
                     return value;
                 } catch (SocketTimeoutException e) {
                     if(!started) {
@@ -182,14 +197,44 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
         @Override
         public int read(byte[] data, int offset, int length) throws IOException {
             while(true) {
+                prepareRead();
                 try {
                     int count = in.read(data, offset, length);
-                    started |= count > 0;
+                    recordRead(count);
                     return count;
                 } catch (SocketTimeoutException e) {
                     if(!started) {
                         throw e;
                     }
+                }
+            }
+        }
+
+        private void prepareRead() throws IOException {
+            int effectiveTimeout = idleTimeout;
+            if(started) {
+                long remaining = deadline - System.nanoTime();
+                if(remaining <= 0) {
+                    throw new PduLimitException("PDU assembly deadline exceeded");
+                }
+                long remainingMillis = 1 + (remaining - 1) / 1_000_000;
+                effectiveTimeout = (int) Math.min(Integer.MAX_VALUE,
+                        idleTimeout == 0 ? remainingMillis : Math.min(idleTimeout, remainingMillis));
+            }
+            if(currentTimeout != effectiveTimeout) {
+                socket.setSoTimeout(effectiveTimeout);
+                currentTimeout = effectiveTimeout;
+            }
+        }
+
+        private void recordRead(int count) throws PduLimitException {
+            if(count > 0) {
+                long now = System.nanoTime();
+                if(!started) {
+                    started = true;
+                    deadline = now + assemblyTimeoutNanos;
+                } else if(deadline - now <= 0) {
+                    throw new PduLimitException("PDU assembly deadline exceeded");
                 }
             }
         }

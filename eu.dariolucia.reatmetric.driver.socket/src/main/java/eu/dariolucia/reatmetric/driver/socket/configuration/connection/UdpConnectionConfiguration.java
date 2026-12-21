@@ -102,6 +102,11 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
         try {
             // Read the message
             byte[] message = readFromSocket(is);
+            if(message.length > getMaxPduSize()) {
+                recordRejectedPdu();
+                LOG.warning(String.format("%s: discarded UDP datagram exceeding the configured PDU size", getName()));
+                return;
+            }
             // At this stage, whatever other exception you might have, it is not related to the connection, so log and go ahead
             forwardToRoute(message);
         } catch (SocketTimeoutException e) {
