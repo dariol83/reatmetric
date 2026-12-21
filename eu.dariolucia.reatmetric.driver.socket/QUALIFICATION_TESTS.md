@@ -46,3 +46,10 @@ Before the fix, the overlap and empty-delimiter cases failed for both ASCII
 and binary framing. The offline module test command above passed all 24 tests
 after the fix, including comparisons against independent string searches for
 AB, AAB and ABAB and consecutive binary frames.
+
+## 2026-12-21 — RMSOCK-007
+
+The length-field tests reproduced unsigned-shift, narrowing, configuration and
+zero-body defects before the fix. The offline module test command above passed
+all 30 tests after the fix, covering both byte orders and field widths 1–8,
+mask/shift/offset combinations, header inclusion and invalid lengths.

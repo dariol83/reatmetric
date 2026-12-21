@@ -354,16 +354,18 @@ as a PDU. The following attribute is defined:
 possibly shifting, masking and adding a value. The decoder can be configured to consider or not the header length or the
 size of the length field itself. The following attributes are defined:
 ** Attribute _header-nb-bytes-to-skip_ (optional, integer, default: 0): number of bytes to skip before the length field.
-** Attribute _field-length_ (optional, integer, default: 0): size in bytes of the length field. Maximum value is 8.
+** Attribute _field-length_ (mandatory, integer): size in bytes of the unsigned length field, from 1 to 8.
 ** Attribute _big-endian_ (optional, boolean, default: true): length field endianness.
 ** Attribute _field-mask_ (optional, integer, default: -1): AND mask to be applied to the length field value.
 ** Attribute _field-right-shift_ (optional, integer, default: 0): number of bits to shift right the length field value, after
-application of the AND mask.
+application of the AND mask. The shift is unsigned and must be between 0 and 63.
 ** Attribute _field-value-offset_ (optional, integer, default: 0): value to be added to the length field value, after AND
 mask and right shift.
 ** Attribute _consider-skipped-bytes_ (optional, boolean, default: false): if true, then the length field value counts also
 the skipped bytes (before the length field). This information is fundamental to ensure the complete and correct reading of the
 PDU from the connection.
+After the configured adjustments, the body length must be nonnegative and the complete PDU must fit in a Java byte array.
+A zero-length body is valid and produces a PDU containing its header and length field.
 ** Attribute _consider-field-length_ (optional, boolean, default: false): if true, then the length field value counts also
 the size of the field length. This information is fundamental to ensure the complete and correct reading of the
 PDU from the connection.

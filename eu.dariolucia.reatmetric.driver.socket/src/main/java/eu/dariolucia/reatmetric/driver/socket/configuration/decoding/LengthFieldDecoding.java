@@ -125,6 +125,10 @@ public class LengthFieldDecoding implements IDecodingStrategy {
 
     @Override
     public byte[] readMessage(InputStream is, AbstractConnectionConfiguration configuration) throws IOException {
+        if(this.headerNbBytesToSkip < 0 || this.fieldLength < 1 || this.fieldLength > 8
+                || this.fieldRightShift < 0 || this.fieldRightShift > 63) {
+            throw new IOException("Invalid length-field configuration");
+        }
         ByteArrayOutputStream buff = new ByteArrayOutputStream();
         // Read (and skip) the headerNbBytesToSkip bytes, if > 0
         if(this.headerNbBytesToSkip > 0) {
@@ -136,9 +140,6 @@ public class LengthFieldDecoding implements IDecodingStrategy {
                 throw new IOException("Incomplete header bytes");
             }
             buff.write(skipBytes);
-        }
-        if(this.fieldLength == 0) {
-            throw new IOException("Wrong configuration: field-length set to 0, it must be set");
         }
         // Read fieldLength bytes
         byte[] lengthField = is.readNBytes(this.fieldLength);
@@ -174,19 +175,26 @@ public class LengthFieldDecoding implements IDecodingStrategy {
         // Apply mask
         lengthValue &= this.fieldMask;
         // Apply right shift
-        lengthValue >>= this.fieldRightShift;
-        // Add offset
-        lengthValue += this.fieldValueOffset;
-        // Now lengthValue contains the number of bytes that specify the length of the data
-        if(this.considerSkippedBytes) {
-            lengthValue -= this.headerNbBytesToSkip;
+        lengthValue >>>= this.fieldRightShift;
+        // A negative long here represents an unsigned value above Long.MAX_VALUE.
+        if(lengthValue < 0) {
+            throw new IOException("Length field exceeds the supported PDU size");
         }
-        if(this.considerFieldLength) {
-            lengthValue -= this.fieldLength;
+        long adjustment = (long) this.fieldValueOffset
+                - (this.considerSkippedBytes ? this.headerNbBytesToSkip : 0L)
+                - (this.considerFieldLength ? this.fieldLength : 0L);
+        try {
+            lengthValue = Math.addExact(lengthValue, adjustment);
+        } catch (ArithmeticException e) {
+            throw new IOException("Length-field arithmetic overflow", e);
+        }
+        long headerLength = (long) this.headerNbBytesToSkip + this.fieldLength;
+        if(lengthValue < 0 || lengthValue > Integer.MAX_VALUE - headerLength) {
+            throw new IOException("Invalid or unsupported PDU length: " + lengthValue);
         }
         // Read the message
         byte[] restOfMessage = is.readNBytes((int) lengthValue);
-        if(restOfMessage.length == 0 || restOfMessage.length != lengthValue) {
+        if(restOfMessage.length != lengthValue) {
             throw new IOException("Incomplete PDU body: expected " + lengthValue + " bytes, received " + restOfMessage.length);
         }
         buff.write(restOfMessage);
