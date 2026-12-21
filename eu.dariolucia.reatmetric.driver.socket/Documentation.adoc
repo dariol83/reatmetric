@@ -508,6 +508,8 @@ element. Only taken into account if the _type_ of the outbound message is ACTIVI
 * Attribute _period_ (optional, integer, default: 0): the period in seconds, for outbound messages with _type_ PERIODIC.
 * Attribute _max-waiting-time_ (optional, integer, default: 2000): the maximum waiting time in milliseconds, that the
 driver can wait, in order to have a free connection to send the message in case the _command-lock_ is used and active.
+This limit applies to activity-driven and internal commands. A value of zero attempts admission immediately; an activity
+that cannot obtain the lock within the limit is rejected to its caller.
 * Attribute _post-send-delay_ (optional, integer, default: 0): minimum time in milliseconds after sending this message
 before the next outbound message is sent. Incoming processing can continue during this delay.
 * List of *<fixed-field>* elements (optional): a fixed field is an artificial field, defined in the outbound message

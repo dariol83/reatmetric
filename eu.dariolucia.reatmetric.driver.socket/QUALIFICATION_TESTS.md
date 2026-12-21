@@ -123,3 +123,11 @@ while a write was in progress.
 
 These are functional tests. Device-specific throughput, latency percentiles,
 heap and loss targets have not been established or qualified.
+
+## RMSOCK-017 activity admission and cleanup
+
+The focused JUnit tests reproduced retained verification registrations and a
+leaked command lock when reporting failed. The socket-module offline Maven test
+run passed 71 tests after the fixes, including bounded activity admission and
+the existing command-lock and write-failure regressions. Reporting failures are
+logged; delivery of a failure report cannot be guaranteed when its receiver fails.

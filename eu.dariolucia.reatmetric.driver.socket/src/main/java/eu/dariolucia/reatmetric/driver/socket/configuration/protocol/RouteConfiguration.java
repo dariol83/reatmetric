@@ -524,11 +524,14 @@ public class RouteConfiguration {
         boolean commandLockAcquired = isCommandLock();
         if(commandLockAcquired) {
             try {
-                connectionSequencer.acquire();
+                if(!connectionSequencer.tryAcquire(mapping.getMaxWaitingTime(), TimeUnit.MILLISECONDS)) {
+                    throw new ActivityHandlingException("Timed out waiting to dispatch activity " + activityInvocation.getActivityOccurrenceId());
+                }
                 if(LOG.isLoggable(Level.FINE)) {
                     LOG.log(Level.FINE, String.format("Acquired command lock semaphore on route %s", getName()));
                 }
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 throw new ActivityHandlingException(String.format("Waiting dispatch interrupted for activity %s on route %s", activityInvocation.getActivityOccurrenceId(), getName()), e);
             }
         }
@@ -636,6 +639,7 @@ public class RouteConfiguration {
                     LOG.log(Level.FINE, String.format("Acquired command lock semaphore on route %s", getName()));
                 }
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 LOG.log(Level.FINE, String.format("Command lock interrupted on dispatch of internal command %s on route %s", mapping.getMessageDefinition().getId(), getName()));
                 return;
             }
@@ -747,12 +751,12 @@ public class RouteConfiguration {
     }
 
     private void internalDispatch(IActivityHandler.ActivityInvocation activityInvocation, Instant time, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand, long expectedGeneration) {
-        // Notify attempt to dispatch
-        reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.PENDING,
-                ActivityOccurrenceState.TRANSMISSION);
         CommandTracker tracker = null;
         try {
+            // Notify attempt to dispatch
+            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+                    ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.PENDING,
+                    ActivityOccurrenceState.TRANSMISSION);
             tracker = registerToVerifier(time, activityInvocation, mapping, encodedCommand);
             // If connection is on demand, start connector if connectionUsage = 0, mark connector as connectionUsage +1.
             acquireConnectionUsage(tracker);
@@ -791,6 +795,8 @@ public class RouteConfiguration {
             reportActivityState(invocation.getActivityId(), invocation.getActivityOccurrenceId(), time,
                     ActivityOccurrenceState.TRANSMISSION, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
                     ActivityOccurrenceState.TRANSMISSION);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Cannot report failed activity dispatch on route " + getName(), e);
         } finally {
             if(tracker != null) {
                 finalizeTracker(tracker);
@@ -926,7 +932,13 @@ public class RouteConfiguration {
         } catch (RuntimeException e) {
             LOG.log(Level.WARNING, "Cannot finalize write on route " + getName(), e);
             if(!tracker.isFinalized()) {
-                finalizeTracker(tracker);
+                try {
+                    failure.accept(e);
+                } catch (RuntimeException failureError) {
+                    LOG.log(Level.WARNING, "Cannot report write failure on route " + getName(), failureError);
+                } finally {
+                    finalizeTracker(tracker);
+                }
             }
         } finally {
             while(!delayedVerifications.isEmpty()) {
@@ -1049,15 +1061,20 @@ public class RouteConfiguration {
         }
         // Register in the tracker list
         activeCommandTrackers.add(tracker);
-        if(mapping.getVerification() != null) {
-            // Get the list of messages potentially affecting the verification of this command and register this tracker there
-            Set<String> progressMessagesId = tracker.getProgressMessageIds();
-            for(String s : progressMessagesId) {
-                List<CommandTracker> trackers = this.progressMessageId2commandTracker.computeIfAbsent(s, a -> new LinkedList<>());
-                trackers.add(tracker);
+        try {
+            if(mapping.getVerification() != null) {
+                // Get the list of messages potentially affecting the verification of this command and register this tracker there
+                Set<String> progressMessagesId = tracker.getProgressMessageIds();
+                for(String s : progressMessagesId) {
+                    List<CommandTracker> trackers = this.progressMessageId2commandTracker.computeIfAbsent(s, a -> new LinkedList<>());
+                    trackers.add(tracker);
+                }
+                // Start the timer for timeout
+                startTimeoutTimer(tracker);
             }
-            // Start the timer for timeout
-            startTimeoutTimer(tracker);
+        } catch (RuntimeException e) {
+            deregisterFromVerifier(tracker);
+            throw e;
         }
         return tracker;
     }
