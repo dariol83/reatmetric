@@ -68,6 +68,27 @@ public class SnmpDriver extends AbstractDriver implements IRawDataRenderer {
     }
 
     @Override
+    public synchronized void dispose() throws DriverException {
+        DriverException failure = null;
+        for (SnmpTransportConnector connector : transportConnectorMap.values()) {
+            try {
+                connector.dispose();
+            } catch (RuntimeException e) {
+                if (failure == null) {
+                    failure = new DriverException("Cannot dispose SNMP connectors", e);
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
+        }
+        transportConnectorMap.clear();
+        activityHandler = null;
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    @Override
     public List<IRawDataRenderer> getRawDataRenderers() {
         return Collections.singletonList(this);
     }
