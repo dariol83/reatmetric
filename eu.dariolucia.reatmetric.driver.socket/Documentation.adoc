@@ -494,7 +494,8 @@ defined in the parent *<route>* element.
 this feature is to send automated subscription requests upon connection establishment.
 ** If PERIODIC: the PDU is encoded and dispatched periodically, as long as the connection is established. This value works
 only for connections configured to be connector-driven, i.e. with attribute _init_ on the *<tcp>* or *<udp>* element to be
-set to CONNECTOR.
+set to CONNECTOR. Periodic ticks are coalesced while a previous tick is queued or running; a tick is skipped if the
+command lock is busy.
 * Attribute _entity_ (optional, integer, default: -1): the ID of the activity in the processing model, which shall
 trigger the encoding and dispatch of the associated message, if received by the driver. The actual value used to map the
 activity ID is computed by adding to this value the value of the _entity-offset_ attribute defined in the parent *<route>*

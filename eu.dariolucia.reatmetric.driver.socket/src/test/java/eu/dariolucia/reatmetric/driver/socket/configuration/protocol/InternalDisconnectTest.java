@@ -32,7 +32,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Timer;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -68,7 +69,7 @@ class InternalDisconnectTest {
     }
 
     private static final class Fixture implements AutoCloseable {
-        private final Timer timer = new Timer(true);
+        private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
         private final RouteConfiguration route = new RouteConfiguration();
         private final List<CommandTracker> trackers = new ArrayList<>();
         private final List<ActivityProgress> reports = new ArrayList<>();
@@ -145,7 +146,7 @@ class InternalDisconnectTest {
 
         @Override
         public void close() {
-            timer.cancel();
+            timer.shutdownNow();
         }
     }
 

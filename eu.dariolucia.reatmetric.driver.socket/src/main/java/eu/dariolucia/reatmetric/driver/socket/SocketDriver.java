@@ -43,7 +43,6 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Timer;
 import java.util.concurrent.*;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -57,7 +56,7 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
     private SocketConfiguration configuration;
     private SocketDriverConnector connector;
     private SocketActivityHandler activityHandler;
-    private Timer globalDriverTimer;
+    private ScheduledExecutorService globalDriverTimer;
     private ExecutorService actionThreadPool;
     private IRawDataArchive rawDataArchive;
 
@@ -103,7 +102,12 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
     protected SystemStatus startProcessing() {
         // Init data
         this.rawDataArchive = getContext().getArchive() != null ? getContext().getArchive().getArchive(IRawDataArchive.class) : null;
-        this.globalDriverTimer = new Timer(getName() + " Timer Service", true);
+        this.globalDriverTimer = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r);
+            t.setDaemon(true);
+            t.setName(getName() + " Timer Service");
+            return t;
+        });
         this.actionThreadPool = Executors.newSingleThreadExecutor(r -> {
            Thread t = new Thread(r);
            t.setDaemon(true);
@@ -161,7 +165,7 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
     @Override
     public void dispose() {
         this.configuration.getConnections().forEach(AbstractConnectionConfiguration::dispose);
-        this.globalDriverTimer.cancel();
+        this.globalDriverTimer.shutdownNow();
         this.actionThreadPool.shutdown();
         try {
             this.actionThreadPool.awaitTermination(5, TimeUnit.SECONDS);
@@ -208,7 +212,7 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
     }
 
     @Override
-    public Timer getTimerService() {
+    public ScheduledExecutorService getTimerService() {
         return this.globalDriverTimer;
     }
 

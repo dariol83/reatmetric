@@ -101,3 +101,11 @@ compared by reference, and duplicate outstanding IDs were accepted. The
 offline module test command above passed all 53 tests after the fix, including
 missing/null/mismatched IDs, binary values, duplicate admission and ambiguous
 acknowledgements.
+
+## 2026-12-21 — RMSOCK-015
+
+Before the fix, a periodic command waiting on a lock delayed an unrelated
+verification timeout, and an unchecked encoding failure stopped the shared
+timer. The offline module test command above passed all 56 tests after the
+fix, including timeout delivery, recovery after an encoding failure and
+coalescing periodic ticks while the worker is busy.

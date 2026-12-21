@@ -33,8 +33,9 @@ import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Timer;
-import java.util.TimerTask;
+import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.ScheduledExecutorService;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -59,7 +60,7 @@ class CommandCorrelationTest {
 
     @Test
     void duplicateOutstandingIdsAndUncorrelatedCommandsAreRejected() throws Exception {
-        Timer timer = new Timer(true);
+        ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
         try {
             RouteConfiguration route = new RouteConfiguration();
             route.setCommandLock(false);
@@ -87,7 +88,7 @@ class CommandCorrelationTest {
                     () -> register.invoke(route, Instant.now(), null, uncorrelated, Pair.of(new byte[0], Map.of())));
             assertInstanceOf(IOException.class, ambiguous.getCause());
         } finally {
-            timer.cancel();
+            timer.shutdownNow();
         }
     }
 
@@ -103,12 +104,9 @@ class CommandCorrelationTest {
         CommandTracker second = new CommandTracker(Instant.now(), null, mapping,
                 Pair.of(new byte[0], Map.of("id", 7)), "ambiguous");
         for (CommandTracker tracker : List.of(first, second)) {
-            tracker.registerTimeoutTask(new TimerTask() {
-                @Override
-                public void run() {
-                    throw new IllegalStateException("Test timer must not run");
-                }
-            });
+            tracker.registerTimeoutTask(new FutureTask<>(() -> {
+                throw new IllegalStateException("Test timer must not run");
+            }));
             tracker.announceVerificationStages(null);
         }
         Field indexField = RouteConfiguration.class.getDeclaredField("progressMessageId2commandTracker");

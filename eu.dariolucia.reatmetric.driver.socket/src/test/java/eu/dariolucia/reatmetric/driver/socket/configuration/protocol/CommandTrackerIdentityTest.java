@@ -30,7 +30,8 @@ import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Timer;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -40,7 +41,7 @@ class CommandTrackerIdentityTest {
 
     @Test
     void internalCommandsCanCompleteInReverseOrder() throws Exception {
-        Timer timer = new Timer(true);
+        ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
         try {
             IDataProcessor processor = (IDataProcessor) Proxy.newProxyInstance(getClass().getClassLoader(),
                     new Class<?>[] {IDataProcessor.class},
@@ -92,7 +93,7 @@ class CommandTrackerIdentityTest {
             assertTrue(((Map<?, ?>) field("progressMessageId2commandTracker").get(route)).values().stream()
                     .allMatch(value -> ((List<?>) value).isEmpty()));
         } finally {
-            timer.cancel();
+            timer.shutdownNow();
         }
     }
 

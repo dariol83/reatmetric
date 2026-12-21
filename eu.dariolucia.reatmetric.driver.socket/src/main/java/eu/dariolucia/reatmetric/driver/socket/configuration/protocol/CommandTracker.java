@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.Future;
 
 public class CommandTracker {
 
@@ -23,7 +24,7 @@ public class CommandTracker {
     private final Pair<byte[], Map<String, Object>> encodedCommand;
     private final String route;
     private final long id;
-    private TimerTask timeoutTask;
+    private volatile Future<?> timeoutTask;
     private String currentlyOpenStage = null;
     private boolean finalized;
     private boolean ownsCommandLock;
@@ -134,7 +135,7 @@ public class CommandTracker {
         return owned;
     }
 
-    public void registerTimeoutTask(TimerTask task) {
+    public void registerTimeoutTask(Future<?> task) {
         this.timeoutTask = task;
     }
 
@@ -185,7 +186,7 @@ public class CommandTracker {
         Instant now = Instant.now();
         if(this.timeoutTask != null) {
             if(!expired) {
-                this.timeoutTask.cancel();
+                this.timeoutTask.cancel(false);
             }
             this.timeoutTask = null;
             if(expired && activityInvocation != null) {

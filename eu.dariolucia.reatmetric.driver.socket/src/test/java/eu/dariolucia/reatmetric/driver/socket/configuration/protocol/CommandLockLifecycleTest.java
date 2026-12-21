@@ -30,7 +30,8 @@ import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Timer;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -79,7 +80,7 @@ class CommandLockLifecycleTest {
     }
 
     private static final class Fixture implements AutoCloseable {
-        private final Timer timer = new Timer(true);
+        private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
         private final RouteConfiguration route = new RouteConfiguration();
         private final TestConnection connection = new TestConnection();
         private final Semaphore semaphore;
@@ -138,7 +139,7 @@ class CommandLockLifecycleTest {
 
         @Override
         public void close() {
-            timer.cancel();
+            timer.shutdownNow();
         }
     }
 

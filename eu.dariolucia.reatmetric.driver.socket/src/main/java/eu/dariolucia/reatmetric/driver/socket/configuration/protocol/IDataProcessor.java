@@ -24,9 +24,9 @@ import eu.dariolucia.reatmetric.api.processing.input.ParameterSample;
 import eu.dariolucia.reatmetric.api.rawdata.RawData;
 
 import java.util.List;
-import java.util.Timer;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
 
 public interface IDataProcessor {
 
@@ -42,7 +42,7 @@ public interface IDataProcessor {
 
     IUniqueId getNextRawDataId();
 
-    Timer getTimerService();
+    ScheduledExecutorService getTimerService();
 
     <V> Future<V> execute(Callable<V> task);
 

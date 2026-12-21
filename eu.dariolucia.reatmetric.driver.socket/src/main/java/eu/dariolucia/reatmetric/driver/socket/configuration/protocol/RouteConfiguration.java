@@ -47,7 +47,9 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -169,7 +171,7 @@ public class RouteConfiguration {
     private final Semaphore connectionSequencer = new Semaphore(1);
 
     @XmlTransient
-    private final List<TimerTask> periodCommandTasks = new CopyOnWriteArrayList<>();
+    private final List<ScheduledFuture<?>> periodCommandTasks = new CopyOnWriteArrayList<>();
 
     @XmlTransient
     private String driverName;
@@ -489,14 +491,29 @@ public class RouteConfiguration {
             // Schedule execution of all the periodic commands
             for (OutboundMessageMapping omm : getOutboundMessages()) {
                 if (omm.getType() == OutboundMessageType.PERIODIC) {
-                    TimerTask periodTask = new TimerTask() {
-                        @Override
-                        public void run() {
-                            dispatchInternalCommand(omm);
+                    AtomicBoolean pending = new AtomicBoolean();
+                    Runnable periodTask = () -> {
+                        if(!pending.compareAndSet(false, true)) {
+                            return;
+                        }
+                        long generation = getParentConnection().getSessionGeneration();
+                        try {
+                            dataProcessor.execute(() -> {
+                                try {
+                                    dispatchPeriodicCommand(omm, generation);
+                                } catch (RuntimeException e) {
+                                    LOG.log(Level.WARNING, "Periodic command failed on route " + getName(), e);
+                                } finally {
+                                    pending.set(false);
+                                }
+                            });
+                        } catch (RuntimeException e) {
+                            pending.set(false);
+                            LOG.log(Level.WARNING, "Cannot schedule periodic command on route " + getName(), e);
                         }
                     };
-                    this.periodCommandTasks.add(periodTask);
-                    this.dataProcessor.getTimerService().schedule(periodTask, omm.getPeriod() * 1000L, omm.getPeriod() * 1000L);
+                    this.periodCommandTasks.add(this.dataProcessor.getTimerService()
+                            .scheduleAtFixedRate(periodTask, omm.getPeriod(), omm.getPeriod(), TimeUnit.SECONDS));
                 }
             }
         } // ignore the ON-DEMAND connections
@@ -572,6 +589,31 @@ public class RouteConfiguration {
         internalDispatch(time, mapping, encodedCommand, 0);
     }
 
+    private void dispatchPeriodicCommand(OutboundMessageMapping mapping, long generation) {
+        if(!getParentConnection().isSessionCurrent(generation)) {
+            return;
+        }
+        boolean ownsLock = isCommandLock();
+        if(ownsLock && !connectionSequencer.tryAcquire()) {
+            return;
+        }
+        boolean transferred = false;
+        try {
+            Pair<byte[], Map<String, Object>> encodedCommand = encodeCommand(null, mapping);
+            if(!getParentConnection().isSessionCurrent(generation)) {
+                return;
+            }
+            transferred = true;
+            internalDispatch(Instant.now(), mapping, encodedCommand, generation);
+        } catch (ReatmetricException | RuntimeException e) {
+            LOG.log(Level.WARNING, "Cannot dispatch periodic command on route " + getName(), e);
+        } finally {
+            if(ownsLock && !transferred) {
+                connectionSequencer.release();
+            }
+        }
+    }
+
     private void internalDispatch(Instant time, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand, long expectedGeneration) {
         CommandTracker tracker = null;
         try {
@@ -587,7 +629,7 @@ public class RouteConfiguration {
             outboundMessage2lastCommand.put(mapping, tracker);
             lastDispatchedCommand = tracker;
             finaliseVerificationInitialisation(mapping, tracker);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             LOG.log(Level.SEVERE, String.format("Cannot transmit command [%s,%s] on route %s for internal dispatch: %s", mapping.getMessageDefinition().getId(), Objects.toString(mapping.getSecondaryId(),""), getName(), e.getMessage()), e);
             // connectionUsage -1, close connector if on demand and connectionUsage = 0
             if(tracker != null) {
@@ -616,7 +658,7 @@ public class RouteConfiguration {
             if(LOG.isLoggable(Level.FINE)) {
                 LOG.log(Level.FINE, String.format("Deactivating dispatch of periodic commands on connection %s (route %s)", getParentConnection().getName(), getName()));
             }
-            this.periodCommandTasks.forEach(TimerTask::cancel);
+            this.periodCommandTasks.forEach(task -> task.cancel(false));
             this.periodCommandTasks.clear();
         }
     }
@@ -795,14 +837,15 @@ public class RouteConfiguration {
     }
 
     private void startTimeoutTimer(CommandTracker tracker) {
-        TimerTask timeoutTask = new TimerTask() {
-            @Override
-            public void run() {
+        Runnable timeoutTask = () -> {
+            try {
                 dataProcessor.execute(() -> timeout(tracker));
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "Cannot schedule verification timeout on route " + getName(), e);
             }
         };
-        tracker.registerTimeoutTask(timeoutTask);
-        this.dataProcessor.getTimerService().schedule(timeoutTask, tracker.getMapping().getVerification().getTimeout() * 1000L);
+        tracker.registerTimeoutTask(this.dataProcessor.getTimerService().schedule(timeoutTask,
+                tracker.getMapping().getVerification().getTimeout(), TimeUnit.SECONDS));
     }
 
     private void timeout(CommandTracker tracker) {

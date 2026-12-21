@@ -41,12 +41,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
-import java.util.Timer;
-import java.util.TimerTask;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -57,7 +56,7 @@ class SessionVerificationTest {
 
     @Test
     void abruptTcpDisconnectFinalizesPendingActivityAsUnknown() throws Exception {
-        Timer timer = new Timer(true);
+        ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
         ExecutorService worker = Executors.newSingleThreadExecutor();
         CountDownLatch unknown = new CountDownLatch(1);
         IDataProcessor processor = (IDataProcessor) Proxy.newProxyInstance(getClass().getClassLoader(),
@@ -119,7 +118,7 @@ class SessionVerificationTest {
                 connection.closeConnection();
             }
         } finally {
-            timer.cancel();
+            timer.shutdownNow();
             worker.shutdownNow();
             assertTrue(worker.awaitTermination(2, TimeUnit.SECONDS));
         }
@@ -166,7 +165,7 @@ class SessionVerificationTest {
 
     @Test
     void staleAcknowledgementCannotCompleteANewSessionsCommand() throws Exception {
-        Timer timer = new Timer(true);
+        ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
         Queue<Runnable> tasks = new ArrayDeque<>();
         List<ActivityProgress> reports = new ArrayList<>();
         try {
@@ -225,9 +224,14 @@ class SessionVerificationTest {
             field("lastDispatchedCommand").set(route, old);
             reports.clear();
             route.onAsciiMessageReceived("ACK", new byte[] {'A', 'C', 'K'});
-            Field timeoutField = CommandTracker.class.getDeclaredField("timeoutTask");
-            timeoutField.setAccessible(true);
-            ((TimerTask) timeoutField.get(old)).run();
+            Method timeout = method("timeout", CommandTracker.class);
+            tasks.add(() -> {
+                try {
+                    timeout.invoke(route, old);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
             connection.loseSession();
             connection.startSession();
             CommandTracker current = register(route, register, acquire, mapping, 2);
@@ -251,7 +255,7 @@ class SessionVerificationTest {
             assertSame(current, lastCommands.get(mapping));
             assertSame(current, field("lastDispatchedCommand").get(route));
         } finally {
-            timer.cancel();
+            timer.shutdownNow();
         }
     }
 
