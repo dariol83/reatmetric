@@ -221,3 +221,10 @@ The socket-module offline Maven test run passed all 94 tests.
 JUnit reproduced failure to match a binary secondary ID against a wildcard
 stage. Exact and wildcard lookups now share typed keys and deduplicate trackers.
 The socket-module offline Maven test run passed all 96 tests.
+
+## RMSOCK-030 binary definition selection
+
+JUnit reproduced rendering with the wrong schema when definitions share a
+secondary ID, and acceptance of ambiguous wire matches. Receive and archived
+rendering now identify against all route definitions and reject ambiguity.
+The socket-module offline Maven test run passed all 98 tests.

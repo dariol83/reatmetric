@@ -297,6 +297,9 @@ bitrates are aggregate rates over the latest sampling interval. A UDP socket bei
 it does not establish that the remote endpoint is reachable.
 During driver disposal, new route work and connection reopening are rejected, transports are closed, and queued route
 state is finalized before worker termination. Disposal reports an error if a worker cannot stop within five seconds.
+For binary input, all configured inbound definitions are checked; a PDU matching more than one definition is rejected.
+Archived binary data is re-identified from its stored bytes when rendered, and ambiguous or inconsistent records are not
+rendered. This also applies to records archived before this behavior was introduced.
 * Sub-element *<symbol>* (optional, zero or more): it contains the definition of the symbol in terms of type and encoding/decoding
 characteristics. It defines the following attributes and sub-elements:
 ** Attribute _name_ (mandatory, string): it must match the name of the symbol as it appears in the template.

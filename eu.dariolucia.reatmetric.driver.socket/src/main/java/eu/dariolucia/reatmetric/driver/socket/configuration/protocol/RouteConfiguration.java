@@ -455,25 +455,17 @@ public class RouteConfiguration {
     }
 
     private void internalBinaryMessageReceived(byte[] message, Instant receivedTime, long generation) {
-        String identifier = null;
-        String secondaryIdentifier = null;
-        BinaryMessageDefinition definition = null;
-        // You received a binary message: get the message definition, identify the message
-        for(MessageDefinition<?> def : inboundDefinitions) {
-            if(def instanceof BinaryMessageDefinition) {
-                BinaryMessageDefinition bmd = (BinaryMessageDefinition) def;
-                try {
-                    secondaryIdentifier = bmd.identify(message);
-                    if (secondaryIdentifier != null) {
-                        identifier = def.getId();
-                        definition = bmd;
-                        break;
-                    }
-                } catch (ReatmetricException e) {
-                    LOG.log(Level.SEVERE, String.format("Error detected when identifying binary message with definition %s on route %s: %s", def.getId(), getName(), e.getMessage()), e);
-                }
-            }
+        BinaryMatch match;
+        try {
+            match = identifyBinary(message);
+        } catch (ReatmetricException e) {
+            identificationFailures.incrementAndGet();
+            LOG.log(Level.WARNING, "Cannot identify binary message on route " + getName() + ": " + e.getMessage());
+            return;
         }
+        String identifier = match == null ? null : match.definition().getId();
+        String secondaryIdentifier = match == null ? null : match.secondaryId();
+        BinaryMessageDefinition definition = match == null ? null : match.definition();
         //
         if(identifier != null) {
             // Decode the message and forward everything to onMessageReceived
@@ -498,6 +490,24 @@ public class RouteConfiguration {
     public void onAsciiMessageReceived(String message, byte[] rawMessage) {
         onAsciiMessageReceived(message, rawMessage, getParentConnection().getSessionGeneration());
     }
+
+    private BinaryMatch identifyBinary(byte[] message) throws ReatmetricException {
+        BinaryMatch match = null;
+        for(MessageDefinition<?> candidate : inboundDefinitions) {
+            if(candidate instanceof BinaryMessageDefinition binary) {
+                String secondaryId = binary.identify(message);
+                if(secondaryId != null) {
+                    if(match != null) {
+                        throw new ReatmetricException("Binary message matches multiple definitions on route " + getName());
+                    }
+                    match = new BinaryMatch(binary, secondaryId);
+                }
+            }
+        }
+        return match;
+    }
+
+    private record BinaryMatch(BinaryMessageDefinition definition, String secondaryId) { }
 
     public void onAsciiMessageReceived(String message, byte[] rawMessage, long generation) {
         final Instant receivedTime = Instant.now();
@@ -1242,13 +1252,16 @@ public class RouteConfiguration {
                 }
             }
         } else if(parentConnection.getProtocol() == ProtocolType.BINARY) {
-            // Binary message - look for binding with secondary id = name
-            for(InboundMessageMapping imm : inboundMessageMappings) {
-                if(imm.getSecondaryId().equals(rawData.getName())) {
-                    // Found
-                    addBinaryRawFields((BinaryMessageDefinition) imm.getMessageDefinition(), toReturn, rawData);
-                    break;
+            // Archived records retain the secondary ID, so identify the owning definition from the original bytes.
+            try {
+                BinaryMatch match = identifyBinary(rawData.getContents());
+                if(match != null && Objects.equals(match.secondaryId(), rawData.getName())) {
+                    addBinaryRawFields(match.definition(), toReturn, rawData);
+                } else {
+                    LOG.warning("Cannot identify binary message for rendering on route " + getName());
                 }
+            } catch (ReatmetricException e) {
+                LOG.warning("Cannot identify binary message for rendering on route " + getName() + ": " + e.getMessage());
             }
         } else {
             // Not supported
