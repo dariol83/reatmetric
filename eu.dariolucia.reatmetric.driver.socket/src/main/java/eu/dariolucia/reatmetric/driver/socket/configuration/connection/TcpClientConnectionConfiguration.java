@@ -22,6 +22,7 @@ import jakarta.xml.bind.annotation.XmlAccessorType;
 import jakarta.xml.bind.annotation.XmlAttribute;
 import jakarta.xml.bind.annotation.XmlTransient;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -139,7 +140,7 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
         }
         try {
             // Read the message
-            byte[] message = getDecodingStrategy().readMessage(is, this);
+            byte[] message = getDecodingStrategy().readMessage(new FrameInputStream(is), this);
             // At this stage, whatever other exception you might have, it is not related to the connection, so log and go ahead
             forwardToRoute(message);
         } catch (SocketTimeoutException e) {
@@ -151,6 +152,45 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
             }
         }
         // If you have any other exception, then it is bad and the connection will be cleared
+    }
+
+    private static final class FrameInputStream extends FilterInputStream {
+
+        private boolean started;
+
+        private FrameInputStream(InputStream input) {
+            super(input);
+        }
+
+        @Override
+        public int read() throws IOException {
+            while(true) {
+                try {
+                    int value = in.read();
+                    started |= value >= 0;
+                    return value;
+                } catch (SocketTimeoutException e) {
+                    if(!started) {
+                        throw e;
+                    }
+                }
+            }
+        }
+
+        @Override
+        public int read(byte[] data, int offset, int length) throws IOException {
+            while(true) {
+                try {
+                    int count = in.read(data, offset, length);
+                    started |= count > 0;
+                    return count;
+                } catch (SocketTimeoutException e) {
+                    if(!started) {
+                        throw e;
+                    }
+                }
+            }
+        }
     }
 
     private void establishConnection() throws IOException {

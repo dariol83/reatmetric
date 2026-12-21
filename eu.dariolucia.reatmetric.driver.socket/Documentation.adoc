@@ -331,6 +331,8 @@ establishment. A value of 0 means no timeout. Closing a UDP connection closes it
 the reader does not stop within five seconds, closure fails and reopening is refused until closure is successfully retried.
 Only one session can own a connection at a time: an in-progress TCP connect is closed when shutdown begins, and a new
 session cannot start until the previous reader and route reset have completed.
+For TCP, an idle read timeout leaves the connection open. Once a PDU has started, subsequent read timeouts do not discard
+its already received bytes; assembly continues until the PDU is complete or the connection is closed.
 * _tx-buffer_ (optional, integer, default: 0): transmit buffer in bytes, 0 means use operating system default.
 * _rx-buffer_ (optional, integer, default: 0): reception buffer in bytes, 0 means use operating system default.
 
