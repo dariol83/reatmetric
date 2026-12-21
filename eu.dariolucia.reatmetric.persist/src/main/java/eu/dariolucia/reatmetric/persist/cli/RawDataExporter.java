@@ -29,7 +29,6 @@ import eu.dariolucia.reatmetric.persist.ArchiveFactory;
 import java.io.*;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.time.temporal.TemporalUnit;
 import java.util.*;
 
 public class RawDataExporter {
