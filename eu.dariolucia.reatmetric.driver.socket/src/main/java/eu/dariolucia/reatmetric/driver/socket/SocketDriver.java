@@ -104,6 +104,7 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
     protected SystemStatus startProcessing() {
         // Init data
         this.rawDataArchive = getContext().getArchive() != null ? getContext().getArchive().getArchive(IRawDataArchive.class) : null;
+        try {
         this.globalDriverTimer = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r);
             t.setDaemon(true);
@@ -134,6 +135,12 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
         configuration.getConnections().forEach(o -> o.getRoute().setDataProcessor(this));
         // Done
         return SystemStatus.NOMINAL;
+        } catch (RuntimeException e) {
+            if(routeWorkers != null) routeWorkers.values().forEach(ExecutorService::shutdownNow);
+            if(actionThreadPool != null) actionThreadPool.shutdownNow();
+            if(globalDriverTimer != null) globalDriverTimer.shutdownNow();
+            throw e;
+        }
     }
 
     @Override
@@ -166,7 +173,9 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
             LOG.info(String.format("Loading driver configuration at %s", driverConfiguration));
         }
         try {
-            this.configuration = SocketConfiguration.load(new FileInputStream(driverConfiguration));
+            try (FileInputStream input = new FileInputStream(driverConfiguration)) {
+                this.configuration = SocketConfiguration.load(input);
+            }
             return SystemStatus.NOMINAL;
         } catch (IOException e) {
             throw new DriverException(e);

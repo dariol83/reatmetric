@@ -20,9 +20,15 @@ import eu.dariolucia.reatmetric.api.common.exceptions.ReatmetricException;
 import eu.dariolucia.reatmetric.driver.socket.configuration.connection.AbstractConnectionConfiguration;
 import eu.dariolucia.reatmetric.driver.socket.configuration.connection.TcpClientConnectionConfiguration;
 import eu.dariolucia.reatmetric.driver.socket.configuration.connection.UdpConnectionConfiguration;
+import eu.dariolucia.reatmetric.driver.socket.configuration.decoding.DatagramDecoding;
+import eu.dariolucia.reatmetric.driver.socket.configuration.decoding.FixedLengthDecoding;
+import eu.dariolucia.reatmetric.driver.socket.configuration.decoding.LengthFieldDecoding;
 import eu.dariolucia.reatmetric.driver.socket.configuration.message.AsciiMessageDefinition;
 import eu.dariolucia.reatmetric.driver.socket.configuration.message.BinaryMessageDefinition;
 import eu.dariolucia.reatmetric.driver.socket.configuration.message.MessageDefinition;
+import eu.dariolucia.reatmetric.driver.socket.configuration.protocol.OutboundMessageMapping;
+import eu.dariolucia.reatmetric.driver.socket.configuration.protocol.OutboundMessageType;
+import eu.dariolucia.reatmetric.driver.socket.configuration.protocol.RouteConfiguration;
 import jakarta.xml.bind.JAXBContext;
 import jakarta.xml.bind.JAXBException;
 import jakarta.xml.bind.Unmarshaller;
@@ -32,6 +38,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 
 @XmlRootElement(name = "socket", namespace = "http://dariolucia.eu/reatmetric/driver/socket")
 @XmlAccessorType(XmlAccessType.FIELD)
@@ -48,6 +57,7 @@ public class SocketConfiguration {
             JAXBContext jc = JAXBContext.newInstance(SocketConfiguration.class);
             Unmarshaller u = jc.createUnmarshaller();
             SocketConfiguration sc = (SocketConfiguration) u.unmarshal(is);
+            sc.validate();
             if(sc.getMessageDefinitions() != null) {
                 for (MessageDefinition<?> md : sc.getMessageDefinitions()) {
                     if(md instanceof BinaryMessageDefinition) {
@@ -58,9 +68,51 @@ public class SocketConfiguration {
             }
             sc.initialise();
             return sc;
-        } catch (JAXBException | ReatmetricException e) {
+        } catch (JAXBException | ReatmetricException | RuntimeException e) {
             throw new IOException(e);
         }
+    }
+
+    private void validate() throws IOException {
+        List<String> errors = new ArrayList<>();
+        if(name == null || name.isBlank()) errors.add("socket name is required");
+        if(messageDefinitions == null || messageDefinitions.isEmpty()) errors.add("message definitions are required");
+        if(connections == null || connections.isEmpty()) errors.add("connections are required");
+        Set<String> routes = new HashSet<>();
+        Set<String> names = new HashSet<>();
+        Set<String> messages = new HashSet<>();
+        if(messageDefinitions != null) for(MessageDefinition<?> message : messageDefinitions) {
+            if(message.getId() == null || message.getId().isBlank() || !messages.add(message.getId())) errors.add("missing or duplicate message ID " + message.getId());
+            if(message instanceof BinaryMessageDefinition binary && (binary.getLocation() == null || binary.getLocation().isBlank())) errors.add("binary message " + message.getId() + ": location is required");
+        }
+        if(connections != null) for(AbstractConnectionConfiguration conn : connections) {
+            String where = "connection " + conn.getName();
+            if(conn.getName() == null || conn.getName().isBlank() || !names.add(conn.getName())) errors.add(where + ": missing or duplicate name");
+            if(conn.getSource() == null || conn.getSource().isBlank() || conn.getHost() == null || conn.getHost().isBlank() || conn.getProtocol() == null || conn.getInit() == null) errors.add(where + ": source, host, protocol and init are required");
+            if(conn.getLocalPort() < 0 || conn.getLocalPort() > 65535 || conn.getRemotePort() < 1 || conn.getRemotePort() > 65535) errors.add(where + ": invalid port");
+            if(conn.getTimeout() < 0 || conn.getTxBuffer() < 0 || conn.getRxBuffer() < 0 || conn.getMaxPduSize() <= 0 || conn.getPduAssemblyTimeout() <= 0 || conn.getWriteTimeout() <= 0) errors.add(where + ": invalid transport limit or timeout");
+            var decoder = conn.getDecodingStrategy();
+            if(decoder == null || (conn instanceof TcpClientConnectionConfiguration && decoder instanceof DatagramDecoding) || (conn instanceof UdpConnectionConfiguration && !(decoder instanceof DatagramDecoding))) errors.add(where + ": incompatible or missing decoding strategy");
+            if(decoder instanceof FixedLengthDecoding fixed && (fixed.getLength() <= 0 || fixed.getLength() > conn.getMaxPduSize())) errors.add(where + ": invalid fixed frame length");
+            if(decoder instanceof LengthFieldDecoding length && (length.getHeaderNbBytesToSkip() < 0 || length.getFieldLength() < 1 || length.getFieldLength() > 8 || length.getFieldRightShift() < 0 || length.getFieldRightShift() > 63)) errors.add(where + ": invalid length field");
+            RouteConfiguration route = conn.getRoute();
+            if(route == null) { errors.add(where + ": route is required"); continue; }
+            if(route.getName() == null || route.getName().isBlank() || !routes.add(route.getName())) errors.add(where + ": missing or duplicate route name " + route.getName());
+            if(route.getQueueCapacity() <= 0) errors.add(where + ": route queue capacity must be positive");
+            for(OutboundMessageMapping mapping : route.getOutboundMessages()) {
+                if(mapping.getType() == null || mapping.getMessageDefinition() == null) errors.add(where + ": outbound mapping requires type and message");
+                if(mapping.getType() == OutboundMessageType.PERIODIC && mapping.getPeriod() <= 0) errors.add(where + ": periodic mapping requires a positive period");
+                if(mapping.getMaxWaitingTime() < 0 || mapping.getPostSentDelay() < 0) errors.add(where + ": outbound timing must be nonnegative");
+                if(mapping.getVerification() != null) {
+                    var verification = mapping.getVerification();
+                    if(verification.getTimeout() <= 0) errors.add(where + ": verification timeout must be positive");
+                    java.util.stream.Stream.concat(verification.getAcceptance().stream(), verification.getExecution().stream())
+                            .forEach(stage -> { if(stage.getMessage() == null || stage.getResult() == null) errors.add(where + ": verification stage requires a message and result"); });
+                }
+            }
+            route.getInboundMessages().forEach(mapping -> { if(mapping.getMessageDefinition() == null) errors.add(where + ": inbound mapping requires a message"); });
+        }
+        if(!errors.isEmpty()) throw new IOException("Invalid socket configuration: " + String.join("; ", errors));
     }
 
     @XmlAttribute(name = "name", required = true)

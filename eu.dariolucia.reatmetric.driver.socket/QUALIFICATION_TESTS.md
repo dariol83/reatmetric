@@ -170,3 +170,11 @@ The socket-module offline Maven test run passed all 82 tests.
 JUnit reproduced decimal-comma output under the German default locale.
 Explicit, derived and auto-increment formats use the locale-neutral root locale.
 The socket-module offline Maven test run passed all 83 tests.
+
+## RMSOCK-023 configuration validation
+
+JUnit reproduced an unchecked failure for missing message definitions and
+exercises missing routes, incompatible framing, duplicate routes, invalid
+queue capacity and periodic schedules. Validation runs during configuration
+loading; worker setup shuts down partially created executors on failure.
+The socket-module offline Maven test run passed all 85 tests.

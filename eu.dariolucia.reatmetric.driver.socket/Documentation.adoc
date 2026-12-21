@@ -281,6 +281,9 @@ to consider within the definition file;
 
 All *<ascii>* elements have the following structure:
 
+Driver configuration is checked during loading, before workers or connections start. Invalid transport limits,
+framing, route names, message references, periodic schedules and verification stages are reported as configuration errors.
+
 * Attribute _id_ (mandatory, string): the identifier of the message, which is used in the route configuration.
 * Sub-element *<template>* (mandatory, string): the message template, including non printable characters (\n, \t, ...). The template is a
 sequence of characters and _symbols_. A symbol, to be recognised as such, must be enclosed between the _${{_ and _}}$_
