@@ -285,6 +285,8 @@ All *<ascii>* elements have the following structure:
 * Sub-element *<template>* (mandatory, string): the message template, including non printable characters (\n, \t, ...). The template is a
 sequence of characters and _symbols_. A symbol, to be recognised as such, must be enclosed between the _${{_ and _}}$_
 escape fields.
+Identification and decoding match the entire message against the template, including all literal characters. Adjacent
+symbols require a separating literal. Empty symbol values are permitted and interpreted by the symbol's decoder.
 * Sub-element *<symbol>* (optional, zero or more): it contains the definition of the symbol in terms of type and encoding/decoding
 characteristics. It defines the following attributes and sub-elements:
 ** Attribute _name_ (mandatory, string): it must match the name of the symbol as it appears in the template.

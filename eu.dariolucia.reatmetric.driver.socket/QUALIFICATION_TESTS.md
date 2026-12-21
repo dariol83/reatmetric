@@ -138,3 +138,9 @@ JUnit reproduced stale missing variables, collisions after name normalization,
 and mixed values during concurrent evaluation. The isolated evaluations reject
 missing or ambiguous variables and retain no script state between messages.
 The socket-module offline Maven test run passed all 74 tests.
+
+## RMSOCK-019 ASCII template validation
+
+JUnit reproduced acceptance of incorrect prefixes, suffixes and adjacent
+fields. Identification and decoding now use the same complete template match.
+The socket-module offline Maven test run passed all 77 tests.
