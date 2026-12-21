@@ -153,3 +153,4 @@ will inspect when loading the processing model.
 
 As final note: it is important that the utility program has access to the device, because it will make some queries to
 identify e.g. how many CPU parameters will have to create.
+SET execution is reported successful only when the agent returns a successful RESPONSE with the requested OIDs. An agent error or malformed response produces a fatal execution report; the log identifies the status, error index and requested OID when available.

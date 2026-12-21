@@ -294,16 +294,23 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.PENDING,
                     ActivityOccurrenceState.EXECUTION);
             ResponseEvent<?> responseEvent = sendRequest(theConnection, request);
-            if ((responseEvent != null) && (responseEvent.getResponse() != null)) {
+            if (isSuccessfulSetResponse(request, responseEvent)) {
                 reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
                         ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.OK,
                         ActivityOccurrenceState.VERIFICATION);
             } else {
+                if (responseEvent != null && responseEvent.getResponse() != null) {
+                    PDU response = responseEvent.getResponse();
+                    int index = response.getErrorIndex();
+                    String oid = index > 0 && index <= request.size() ? request.get(index - 1).getOid().toString() : "unknown";
+                    LOG.warning("SNMP SET failed or returned an invalid response: status=" + response.getErrorStatus()
+                            + ", index=" + index + ", OID=" + oid);
+                }
                 reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
                         ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.FATAL,
                         ActivityOccurrenceState.EXECUTION);
-                if(LOG.isLoggable(Level.WARNING)) {
-                    LOG.log(Level.SEVERE, "Response from endpoint " + device.getConnectionString() + " not received/null for activity " + activityInvocation.getPath(), new Object[] { device.getName() });
+                if (responseEvent == null || responseEvent.getResponse() == null) {
+                    LOG.warning("Response from endpoint " + device.getConnectionString() + " not received for activity " + activityInvocation.getPath());
                 }
             }
         } catch (IOException e) {
@@ -317,6 +324,23 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     ActivityOccurrenceState.EXECUTION);
             LOG.log(Level.SEVERE, "Request to endpoint " + device.getConnectionString() + " returned an unknown exception for activity " + activityInvocation.getPath() + ": " + e.getMessage(), e);
         }
+    }
+
+    private boolean isSuccessfulSetResponse(PDU request, ResponseEvent<?> event) {
+        if (event == null || event.getResponse() == null) {
+            return false;
+        }
+        PDU response = event.getResponse();
+        if (response.getType() != PDU.RESPONSE || response.getErrorStatus() != PDU.noError
+                || response.getErrorIndex() != 0 || response.size() != request.size()) {
+            return false;
+        }
+        for (int i = 0; i < request.size(); ++i) {
+            if (!request.get(i).getOid().equals(response.get(i).getOid())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private PDU encodeSetRequest(IActivityHandler.ActivityInvocation activityInvocation) {
