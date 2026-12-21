@@ -265,11 +265,15 @@ public abstract class AbstractConnectionConfiguration {
     @XmlTransient
     private volatile IConnectionStatusListener listener;
 
+    @XmlTransient
+    private boolean disposing;
+
     public void setListener(IConnectionStatusListener listener) {
         this.listener = listener;
     }
 
     public synchronized void openConnection() {
+        if(disposing) throw new IllegalStateException("Connection " + getName() + " is disposing");
         if(isOpen()) {
             return;
         }
@@ -489,8 +493,13 @@ public abstract class AbstractConnectionConfiguration {
     }
 
     public void dispose() {
+        beginDisposal();
         // In doubt, close the connection and inform the route that it has to cleanup
         closeConnection();
         getRoute().dispose();
+    }
+
+    public synchronized void beginDisposal() {
+        disposing = true;
     }
 }

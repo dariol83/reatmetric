@@ -200,3 +200,10 @@ JUnit reproduced the ignored activation failure and uninterruptible wait.
 Activation uses the configured deadline and interruption stops the wait while
 preserving the interrupt status.
 The socket-module offline Maven test run passed all 90 tests.
+
+## RMSOCK-027 driver disposal
+
+JUnit reproduced disposal returning successfully with a blocked route worker.
+Shutdown rejects new admission and reopening, closes transports, finalizes route
+state and reports failure if workers do not terminate within the deadline.
+The socket-module offline Maven test run passed all 92 tests.

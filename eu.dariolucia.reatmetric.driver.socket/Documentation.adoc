@@ -295,6 +295,8 @@ Driver debug information exposes per-route byte and PDU counters, rejected and d
 queue depth and high-water mark, active trackers, verification timeouts and identification/decode failures. Connector
 bitrates are aggregate rates over the latest sampling interval. A UDP socket being active indicates local setup only;
 it does not establish that the remote endpoint is reachable.
+During driver disposal, new route work and connection reopening are rejected, transports are closed, and queued route
+state is finalized before worker termination. Disposal reports an error if a worker cannot stop within five seconds.
 * Sub-element *<symbol>* (optional, zero or more): it contains the definition of the symbol in terms of type and encoding/decoding
 characteristics. It defines the following attributes and sub-elements:
 ** Attribute _name_ (mandatory, string): it must match the name of the symbol as it appears in the template.

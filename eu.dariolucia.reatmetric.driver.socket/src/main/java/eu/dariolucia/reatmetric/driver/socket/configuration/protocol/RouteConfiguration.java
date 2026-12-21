@@ -171,6 +171,9 @@ public class RouteConfiguration {
     private List<MessageDefinition<?>> inboundDefinitions = List.of();
 
     @XmlTransient
+    private volatile boolean shuttingDown;
+
+    @XmlTransient
     private IDataProcessor dataProcessor;
 
     @XmlTransient
@@ -257,6 +260,7 @@ public class RouteConfiguration {
     }
 
     public void notifyConnectionDisconnection(long generation) {
+        if(shuttingDown) return;
         if(this.dataProcessor == null) {
             internalConnectionDisconnection(generation);
         } else {
@@ -537,6 +541,7 @@ public class RouteConfiguration {
     }
 
     public void dispatchActivity(IActivityHandler.ActivityInvocation activityInvocation) throws ActivityHandlingException {
+        if(shuttingDown) throw new ActivityHandlingException("Route is shutting down: " + getName());
         if(LOG.isLoggable(Level.FINER)) {
             LOG.log(Level.FINER, String.format("Dispatching activity %s (%s) on route %s", activityInvocation.getPath(), activityInvocation.getActivityOccurrenceId(), getName()));
         }
@@ -848,6 +853,10 @@ public class RouteConfiguration {
     }
 
     private void dispatchWhenReady(Runnable task, Runnable rejected) {
+        if(shuttingDown) {
+            rejected.run();
+            return;
+        }
         if(writingTracker == null && delayedDispatches.isEmpty() && nextDispatchNanos - System.nanoTime() <= 0) {
             task.run();
             return;
@@ -1181,14 +1190,37 @@ public class RouteConfiguration {
 
     public void dispose() {
         Instant time = Instant.now();
-        executeControl(() -> internalDispose(time));
+        if(dataProcessor instanceof SocketDriver driver) {
+            driver.executeShutdown(this, () -> internalDispose(time));
+        } else {
+            executeControl(() -> internalDispose(time));
+        }
+    }
+
+    public void beginShutdown() {
+        shuttingDown = true;
+        periodCommandTasks.forEach(task -> task.cancel(false));
+        periodCommandTasks.clear();
     }
 
     private void internalDispose(Instant time) {
+        while(!delayedDispatches.isEmpty()) {
+            try {
+                delayedDispatches.removeFirst().rejected().run();
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "Cannot reject queued command on route " + getName(), e);
+            }
+        }
+        delayedVerifications.clear();
         List<CommandTracker> trackersToClose = new ArrayList<>(activeCommandTrackers);
         for(CommandTracker ct : trackersToClose) {
-            ct.closeVerification(this.dataProcessor, time);
-            finalizeTracker(ct);
+            try {
+                ct.closeVerification(this.dataProcessor, time);
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "Cannot report command shutdown on route " + getName(), e);
+            } finally {
+                finalizeTracker(ct);
+            }
         }
     }
 

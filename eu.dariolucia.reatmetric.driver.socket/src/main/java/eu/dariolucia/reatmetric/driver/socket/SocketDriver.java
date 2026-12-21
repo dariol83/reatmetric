@@ -204,17 +204,34 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
 
     @Override
     public void dispose() {
-        this.configuration.getConnections().forEach(AbstractConnectionConfiguration::dispose);
-        this.globalDriverTimer.shutdownNow();
-        this.actionThreadPool.shutdown();
-        this.routeWorkers.values().forEach(ExecutorService::shutdown);
+        this.configuration.getConnections().forEach(c -> c.getRoute().beginShutdown());
+        this.configuration.getConnections().forEach(AbstractConnectionConfiguration::beginDisposal);
         try {
-            this.actionThreadPool.awaitTermination(5, TimeUnit.SECONDS);
+            this.configuration.getConnections().forEach(AbstractConnectionConfiguration::dispose);
+            this.connector.dispose();
+            this.globalDriverTimer.shutdownNow();
+            this.actionThreadPool.shutdown();
+            this.routeWorkers.values().forEach(ExecutorService::shutdown);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            if(!this.actionThreadPool.awaitTermination(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
+                throw new IllegalStateException("Socket driver worker did not terminate");
+            }
             for(RouteWorker worker : this.routeWorkers.values()) {
-                worker.awaitTermination(5, TimeUnit.SECONDS);
+                if(!worker.awaitTermination(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
+                    throw new IllegalStateException("Socket route worker did not terminate");
+                }
             }
         } catch (InterruptedException e) {
-            // Nothing
+            Thread.currentThread().interrupt();
+            this.globalDriverTimer.shutdownNow();
+            this.actionThreadPool.shutdownNow();
+            this.routeWorkers.values().forEach(ExecutorService::shutdownNow);
+            throw new IllegalStateException("Interrupted while stopping socket driver", e);
+        } catch (RuntimeException e) {
+            this.globalDriverTimer.shutdownNow();
+            this.actionThreadPool.shutdownNow();
+            this.routeWorkers.values().forEach(ExecutorService::shutdownNow);
+            throw e;
         }
         this.globalDriverTimer = null;
         this.actionThreadPool = null;
@@ -286,6 +303,21 @@ public class SocketDriver extends AbstractDriver implements IDataProcessor, IRaw
             return CompletableFuture.completedFuture(null);
         }
         return worker.submit(task, true);
+    }
+
+    public Future<?> executeShutdown(RouteConfiguration route, Runnable task) {
+        RouteWorker worker = routeWorker(route);
+        FutureTask<Void> future = new FutureTask<>(task, null);
+        try {
+            worker.prestartCoreThread();
+            if(!worker.getQueue().offer(future, 5, TimeUnit.SECONDS)) {
+                throw new RejectedExecutionException("Timed out queueing route cleanup");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RejectedExecutionException("Interrupted queueing route cleanup", e);
+        }
+        return future;
     }
 
     private RouteWorker routeWorker(RouteConfiguration route) {
