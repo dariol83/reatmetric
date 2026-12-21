@@ -85,3 +85,11 @@ the old and the new session, and an old queued command could be transmitted
 after reconnection. The full offline module suite passed 46 tests after the
 change. Three targeted session tests also passed, covering those interleavings,
 a queued timeout and an abrupt loopback TCP disconnect with a pending activity.
+
+## 2026-12-21 — RMSOCK-012
+
+Before the fix, disconnecting an internal command threw a null-pointer
+exception, and an injected reporting failure interrupted cleanup of subsequent
+trackers. The offline module test command above passed all 49 tests after the
+fix, including acceptance-only, execution-only, two-stage and activity-driven
+trackers, timer cancellation and connection-usage cleanup.

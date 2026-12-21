@@ -210,8 +210,14 @@ public class RouteConfiguration {
             if(ct.getSessionGeneration() == generation) {
                 try {
                     ct.unknownVerification(this.dataProcessor);
+                } catch (RuntimeException e) {
+                    LOG.log(Level.WARNING, "Cannot report disconnected command " + ct.getId(), e);
                 } finally {
-                    finalizeTracker(ct);
+                    try {
+                        finalizeTracker(ct);
+                    } catch (RuntimeException e) {
+                        LOG.log(Level.WARNING, "Cannot finalize disconnected command " + ct.getId(), e);
+                    }
                 }
             }
         }

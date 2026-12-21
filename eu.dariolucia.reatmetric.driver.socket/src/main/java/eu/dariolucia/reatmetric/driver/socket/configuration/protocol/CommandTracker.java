@@ -159,7 +159,7 @@ public class CommandTracker {
     }
 
     public void unknownVerification(IDataProcessor dataProcessor) {
-        if(!isAlive()) {
+        if(!isAlive() || activityInvocation == null) {
             return;
         }
         Instant now = Instant.now();

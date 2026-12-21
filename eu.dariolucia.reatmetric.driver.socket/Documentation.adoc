@@ -545,6 +545,7 @@ When command locking is enabled, the command retains its lock until its tracker 
 usage released. Completion, timeout, failure and disconnection share the same single-release lifecycle.
 An unexpected transport loss marks pending activity verification for that session UNKNOWN. Queued acknowledgements,
 timeouts and outbound commands from a lost session do not apply to a later session.
+Internal commands have no activity occurrence to report; their pending verification is still retired on disconnect.
 
 Both the *<acceptance>* and *<execution>* elements have the following structure:
 
