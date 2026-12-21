@@ -9,3 +9,5 @@
 - 2026-12-21, RMSNMP-004: OidEntryExceptionTest reproduced conversion of Null to integer 5 before the fix. All mapping types now reject null and exception syntax; the targeted and existing SNMP tests pass.
 
 - 2026-12-21, RMSNMP-005: SnmpSetEncodingTest reproduced Integer32 overflow before the fix. Boundary, overflow, fractional, non-finite, missing value, malformed OID and string cases pass after the change; the existing SNMP tests also pass.
+
+- 2026-12-21, RMSNMP-006: SnmpTransportSelectionTest reproduced the TCP-to-UDP mapping mismatch before the fix. Mapping-selection and existing SNMP tests pass. No live-agent UDP/TCP interoperability was tested.

@@ -43,6 +43,7 @@ import org.snmp4j.Snmp;
 import org.snmp4j.TransportMapping;
 import org.snmp4j.event.ResponseEvent;
 import org.snmp4j.smi.*;
+import org.snmp4j.transport.DefaultTcpTransportMapping;
 import org.snmp4j.transport.DefaultUdpTransportMapping;
 
 import java.io.ByteArrayOutputStream;
@@ -77,17 +78,20 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         this.device = device;
         this.rawDataBroker = rawDataBroker;
         this.processingModel = processingModel;
-        this.deviceTimer = new Timer("SNMP Device " + getName() + " Timer Service", true);
         // Initialise
         this.device.getDeviceConfiguration().initialise(device.getPath(), this.processingModel);
         // Build the target
         this.target = new CommunityTarget<>();
         Address targetAddress = GenericAddress.parse(device.getConnectionString());
+        if (!(targetAddress instanceof UdpAddress) && !(targetAddress instanceof TcpAddress)) {
+            throw new IllegalArgumentException("Unsupported or invalid SNMP endpoint: " + device.getConnectionString());
+        }
         this.target.setCommunity(new OctetString(device.getCommunity()));
         this.target.setAddress(targetAddress);
         this.target.setRetries(device.getRetries());
         this.target.setTimeout(device.getTimeout());
         this.target.setVersion(device.getVersion().toValue());
+        this.deviceTimer = new Timer("SNMP Device " + getName() + " Timer Service", true);
     }
 
     @Override
@@ -103,7 +107,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         updateAlarmState(AlarmState.NOT_APPLICABLE);
         updateConnectionStatus(TransportConnectionStatus.CONNECTING);
         try {
-            TransportMapping<UdpAddress> transport = new DefaultUdpTransportMapping();
+            TransportMapping<?> transport = createTransport();
             this.connection = new Snmp(transport);
             // Do not forget this line!
             transport.listen();
@@ -336,6 +340,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     ActivityOccurrenceState.EXECUTION);
             LOG.log(Level.SEVERE, "Request to endpoint " + device.getConnectionString() + " returned an unknown exception for activity " + activityInvocation.getPath() + ": " + e.getMessage(), e);
         }
+    }
+
+    private TransportMapping<?> createTransport() throws IOException {
+        return target.getAddress() instanceof TcpAddress ? new DefaultTcpTransportMapping() : new DefaultUdpTransportMapping();
     }
 
     private boolean isSuccessfulSetResponse(PDU request, ResponseEvent<?> event) {
