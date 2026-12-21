@@ -460,6 +460,8 @@ are replaced with '_' (underscore). This means e.g. that the value of the PDU fi
 variable named "device_id".
 Each expression evaluation has its own script and variables; state is not retained between messages. A missing variable
 or two input names that normalize to the same variable causes the computation to fail.
+Computed values belong to their inbound mapping and do not alter the decoded fields used by other mappings or command
+verification. If a computation fails, that mapping does not inject parameters or raise events for the message.
 * List of *<inject>* elements (optional): each element maps a field by name to the corresponding parameter in the processing
 model. It has the following structure:
 ** Attribute _name_ (mandatory, string): the name of the field to map.

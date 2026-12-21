@@ -347,19 +347,21 @@ public class RouteConfiguration {
     }
 
     private void performInjection(Instant time, Map<String, Object> decodedMessage, InboundMessageMapping imm) {
-        // Add computed fields, they can overwrite existing fields!
+        Map<String, Object> mappingValues = new LinkedHashMap<>(decodedMessage);
+        // Computed fields can overwrite fields within this mapping only.
         for(ComputedField cf : imm.getComputedFields()) {
             String field = cf.getField();
             Object value;
             try {
-                value = cf.compute(imm.getMessageDefinition().getId(), imm.getSecondaryId(), decodedMessage);
-                decodedMessage.put(field, value);
+                value = cf.compute(imm.getMessageDefinition().getId(), imm.getSecondaryId(), mappingValues);
+                mappingValues.put(field, value);
             } catch (ReatmetricException e) {
                 LOG.log(Level.SEVERE, "Cannot compute field " + field + " for inbound message " + imm.getId() + ": " + e.getMessage(), e);
+                return;
             }
         }
-        List<ParameterSample> parameterSamples = imm.mapParameters(decodedMessage, getName(), time);
-        List<EventOccurrence> eventOccurrences = imm.mapEvents(decodedMessage, getName(), time);
+        List<ParameterSample> parameterSamples = imm.mapParameters(mappingValues, getName(), time);
+        List<EventOccurrence> eventOccurrences = imm.mapEvents(mappingValues, getName(), time);
         injectAndRaise(parameterSamples, eventOccurrences);
     }
 

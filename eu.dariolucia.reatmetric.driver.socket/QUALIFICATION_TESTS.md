@@ -144,3 +144,10 @@ The socket-module offline Maven test run passed all 74 tests.
 JUnit reproduced acceptance of incorrect prefixes, suffixes and adjacent
 fields. Identification and decoding now use the same complete template match.
 The socket-module offline Maven test run passed all 77 tests.
+
+## RMSOCK-020 inbound mapping isolation
+
+JUnit reproduced modification of wire fields across mappings and injection of
+an original value after a computed-field failure. Each mapping now evaluates
+its own copy and skips injection if a computation fails.
+The socket-module offline Maven test run passed all 79 tests.
