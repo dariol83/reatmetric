@@ -165,6 +165,9 @@ public class RouteConfiguration {
     private final Map<String, List<InboundMessageMapping>> messageId2mapping = new TreeMap<>();
 
     @XmlTransient
+    private Map<Integer, OutboundMessageMapping> activityMappings = Map.of();
+
+    @XmlTransient
     private IDataProcessor dataProcessor;
 
     @XmlTransient
@@ -216,9 +219,22 @@ public class RouteConfiguration {
             m.initialise(parentConnection, getEntityOffset());
             messageId2mapping.computeIfAbsent(m.getMessageDefinition().getId() + "_" + m.getSecondaryId(), k -> new LinkedList<>()).add(m);
         }
+        Map<Integer, OutboundMessageMapping> activityIndex = new HashMap<>();
         for(OutboundMessageMapping m : getOutboundMessages()) {
+            if(m.getType() == OutboundMessageType.ACTIVITY_DRIVEN) {
+                final int entity;
+                try {
+                    entity = Math.addExact(m.getEntity(), getEntityOffset());
+                } catch (ArithmeticException e) {
+                    throw new IllegalArgumentException("Activity entity ID overflows on route " + getName(), e);
+                }
+                if(activityIndex.putIfAbsent(entity, m) != null) {
+                    throw new IllegalArgumentException("Duplicate activity entity " + entity + " on route " + getName());
+                }
+            }
             m.initialise(parentConnection, getEntityOffset());
         }
+        activityMappings = Map.copyOf(activityIndex);
     }
 
     public void notifyConnectionDisconnection() {
@@ -1136,13 +1152,7 @@ public class RouteConfiguration {
     }
 
     private OutboundMessageMapping getOutboundMessageFor(IActivityHandler.ActivityInvocation activityInvocation) {
-        // Slow, consider adding a map
-        for(OutboundMessageMapping omm : getOutboundMessages()) {
-            if(omm.getEntity() + getEntityOffset() == activityInvocation.getActivityId()) {
-                return omm;
-            }
-        }
-        return null;
+        return activityMappings.get(activityInvocation.getActivityId());
     }
 
     public void reportActivityState(int activityId, IUniqueId activityOccurrenceId, Instant time, ActivityOccurrenceState state, String releaseReportName, ActivityReportState status, ActivityOccurrenceState nextState) {

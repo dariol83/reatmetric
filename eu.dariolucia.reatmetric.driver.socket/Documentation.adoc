@@ -512,6 +512,7 @@ command lock is busy.
 trigger the encoding and dispatch of the associated message, if received by the driver. The actual value used to map the
 activity ID is computed by adding to this value the value of the _entity-offset_ attribute defined in the parent *<route>*
 element. Only taken into account if the _type_ of the outbound message is ACTIVITY_DRIVEN.
+Effective activity IDs must be unique within a route and must fit in a signed 32-bit integer.
 * Attribute _period_ (optional, integer, default: 0): the period in seconds, for outbound messages with _type_ PERIODIC.
 * Attribute _max-waiting-time_ (optional, integer, default: 2000): the maximum waiting time in milliseconds, that the
 driver can wait, in order to have a free connection to send the message in case the _command-lock_ is used and active.

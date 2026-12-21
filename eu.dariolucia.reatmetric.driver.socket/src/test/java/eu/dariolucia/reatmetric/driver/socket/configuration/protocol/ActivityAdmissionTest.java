@@ -21,7 +21,6 @@ class ActivityAdmissionTest {
     void activityAdmissionHonoursMaximumWait() throws Exception {
         RouteConfiguration route = new RouteConfiguration();
         route.setName("admission");
-        route.initialise(new TcpClientConnectionConfiguration());
         OutboundMessageMapping mapping = new OutboundMessageMapping() {
             @Override
             public Pair<byte[], Map<String, Object>> encodeCommand(IActivityHandler.ActivityInvocation invocation, AsciiEncoding encoding) {
@@ -29,8 +28,10 @@ class ActivityAdmissionTest {
             }
         };
         mapping.setEntity(1);
+        mapping.setType(OutboundMessageType.ACTIVITY_DRIVEN);
         mapping.setMaxWaitingTime(50);
         route.setOutboundMessages(List.of(mapping));
+        route.initialise(new TcpClientConnectionConfiguration());
         Semaphore lock = (Semaphore) field("connectionSequencer").get(route);
         assertTrue(lock.tryAcquire());
         try {

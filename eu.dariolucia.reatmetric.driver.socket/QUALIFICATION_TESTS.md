@@ -157,3 +157,10 @@ The socket-module offline Maven test run passed all 79 tests.
 JUnit reproduced an exception for telemetry received before any command
 registration. Verification now ignores messages without candidate trackers.
 The socket-module offline Maven test run passed all 80 tests.
+
+## RMSOCK-021 activity mapping selection
+
+JUnit reproduced a periodic mapping shadowing an activity and acceptance of
+duplicate activity IDs. Route initialization now validates and indexes only
+activity-driven mappings, including checked entity-offset arithmetic.
+The socket-module offline Maven test run passed all 82 tests.
