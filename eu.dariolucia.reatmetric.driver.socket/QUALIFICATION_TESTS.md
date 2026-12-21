@@ -62,3 +62,10 @@ offline module test command above passed all 38 tests after the fix. Coverage
 includes configured size boundaries, early length rejection, UDP discard and
 counting, deadline expiry with and without a socket timeout, and reopening a
 TCP connection to receive a complete PDU after a deadline violation.
+
+## 2026-12-21 — RMSOCK-009
+
+The identity regression tests reproduced removal of the wrong internal
+tracker and collisions between activity occurrences with equal low 32 bits.
+The offline module test command above passed all 40 tests after the fix,
+including reverse-order acknowledgements and verification cleanup.

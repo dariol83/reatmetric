@@ -538,6 +538,9 @@ the outbound message by the endpoint. The checks are executed in order of defini
 ** List of *<execution>* elements (optional): a list of elements detailing the checks for confirming the execution of
 the outbound message by the endpoint. The checks are executed in order of definition.
 
+Each dispatched command has its own verification tracker, including internally generated commands. Tracker identity is
+independent of protocol correlation fields and activity occurrence identifiers.
+
 Both the *<acceptance>* and *<execution>* elements have the following structure:
 
 * Attribute _message_ (mandatory, string - IDREF): the ID of the message that contains the verification information.

@@ -9,9 +9,11 @@ import eu.dariolucia.reatmetric.api.value.ValueUtil;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class CommandTracker {
 
+    private static final AtomicLong NEXT_TRACKER_ID = new AtomicLong();
     public static final String ACCEPTANCE_STAGE_NAME = "Acceptance";
     public static final String EXECUTION_STAGE_NAME = "Execution";
     private final Instant time;
@@ -29,14 +31,7 @@ public class CommandTracker {
         this.mapping = mapping;
         this.encodedCommand = encodedCommand;
         this.route = route;
-        if(activityInvocation != null) {
-            long idToCompute = activityInvocation.getActivityId();
-            idToCompute <<= 32;
-            idToCompute |= (activityInvocation.getActivityOccurrenceId().asLong() & 0x00000000FFFFFFFFL);
-            this.id = idToCompute;
-        } else {
-            this.id = -1;
-        }
+        this.id = NEXT_TRACKER_ID.incrementAndGet();
     }
 
     public long getId() {
@@ -88,19 +83,6 @@ public class CommandTracker {
 
     public String getRoute() {
         return route;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        CommandTracker that = (CommandTracker) o;
-        return id == that.id;
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(id);
     }
 
     public void cancelTimeoutTimer(IDataProcessor dataProcessor, boolean expired) {
