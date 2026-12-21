@@ -456,6 +456,8 @@ inbound message and also all the previously computed fields. Computed fields are
 configuration. When binding the PDU fields and computed fields to the Groovy expression, characters ' ' (space) and '-' (minus)
 are replaced with '_' (underscore). This means e.g. that the value of the PDU field "device-id" will be mapped to a Groovy
 variable named "device_id".
+Each expression evaluation has its own script and variables; state is not retained between messages. A missing variable
+or two input names that normalize to the same variable causes the computation to fail.
 * List of *<inject>* elements (optional): each element maps a field by name to the corresponding parameter in the processing
 model. It has the following structure:
 ** Attribute _name_ (mandatory, string): the name of the field to map.

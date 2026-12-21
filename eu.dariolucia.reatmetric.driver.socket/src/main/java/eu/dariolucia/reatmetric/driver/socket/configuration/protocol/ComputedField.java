@@ -24,6 +24,7 @@ import groovy.lang.Script;
 import jakarta.xml.bind.annotation.*;
 
 import java.util.Map;
+import java.util.HashMap;
 
 @XmlAccessorType(XmlAccessType.FIELD)
 public class ComputedField {
@@ -56,26 +57,25 @@ public class ComputedField {
      * ***************************************************************/
 
     @XmlTransient
-    private GroovyShell groovyShell;
-    @XmlTransient
-    private Binding groovyBinding;
-    @XmlTransient
-    private Script groovyScript;
+    private Class<? extends Script> scriptClass;
 
     public void initialise() {
-        groovyBinding = new Binding();
-        groovyShell = new GroovyShell();
-        groovyScript = groovyShell.parse(expression);
-        groovyScript.setBinding(groovyBinding);
+        scriptClass = new GroovyShell().parse(expression).getClass();
     }
 
     public Object compute(String message, String secondaryId, Map<String, Object> mappedArguments) throws ReatmetricException {
-        // replace space and dash with underscore
-        for(Map.Entry<String, Object> entry : mappedArguments.entrySet()) {
-            groovyBinding.setProperty(entry.getKey().replace(' ','_').replace('-','_'), entry.getValue());
-        }
         try {
-            return groovyScript.run();
+            Map<String, Object> variables = new HashMap<>();
+            for(Map.Entry<String, Object> entry : mappedArguments.entrySet()) {
+                String name = entry.getKey().replace(' ', '_').replace('-', '_');
+                if(variables.containsKey(name)) {
+                    throw new IllegalArgumentException("Ambiguous computed-field variable: " + name);
+                }
+                variables.put(name, entry.getValue());
+            }
+            Script script = scriptClass.getDeclaredConstructor().newInstance();
+            script.setBinding(new Binding(variables));
+            return script.run();
         } catch (Exception e) {
             throw new ReatmetricException(e);
         }

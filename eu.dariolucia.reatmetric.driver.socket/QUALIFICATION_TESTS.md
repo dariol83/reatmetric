@@ -131,3 +131,10 @@ leaked command lock when reporting failed. The socket-module offline Maven test
 run passed 71 tests after the fixes, including bounded activity admission and
 the existing command-lock and write-failure regressions. Reporting failures are
 logged; delivery of a failure report cannot be guaranteed when its receiver fails.
+
+## RMSOCK-018 computed-field isolation
+
+JUnit reproduced stale missing variables, collisions after name normalization,
+and mixed values during concurrent evaluation. The isolated evaluations reject
+missing or ambiguous variables and retain no script state between messages.
+The socket-module offline Maven test run passed all 74 tests.
