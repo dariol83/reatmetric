@@ -61,70 +61,31 @@ public class BinaryDelimiterDecoding implements IDecodingStrategy {
 
     @Override
     public byte[] readMessage(InputStream is, AbstractConnectionConfiguration configuration) throws IOException {
-        // Allocate a temporary buffer
+        DelimiterMatcher startMatcher = new DelimiterMatcher(this.startSequence);
+        DelimiterMatcher endMatcher = new DelimiterMatcher(this.endSequence);
         ByteArrayOutputStream buff = new ByteArrayOutputStream();
-        // Reset internals
-        int currentDetectionStartIndex = 0;
         boolean startSequenceEncountered = false;
-        // Start reading
-        boolean endOfStreamReached = false;
         // Look for the start of the message
-        while (!endOfStreamReached && !startSequenceEncountered) {
-            // Read one byte, until the end of the stream
+        while (!startSequenceEncountered) {
             int byteRead = is.read();
             if (byteRead == -1) {
-                if(buff.size() == 0) {
+                if(startMatcher.getMatchedLength() == 0) {
                     throw new EOFException("End of stream before a binary PDU");
                 }
                 throw new IOException("Incomplete binary start sequence");
-            } else {
-                byte theByte = (byte) (byteRead & 0xFF);
-                // Check if the byte is equal to the byte pointed by currentDetectionStartIndex
-                if(theByte == this.startSequence[currentDetectionStartIndex]) {
-                    // Increment the currentDetectionStartIndex by one
-                    currentDetectionStartIndex++;
-                    // Check if the start sequence is now fully encountered
-                    if(currentDetectionStartIndex == this.startSequence.length) {
-                        startSequenceEncountered = true;
-                    }
-                    // Add the byte to the output
-                    buff.write(theByte);
-                } else {
-                    // Reset the currentDetectionStartIndex
-                    currentDetectionStartIndex = 0;
-                    // Flush the buffer
-                    buff.reset();
-                }
+            }
+            startSequenceEncountered = startMatcher.accept((byte) byteRead);
+        }
+        buff.write(this.startSequence);
+        while (true) {
+            int byteRead = is.read();
+            if (byteRead == -1) {
+                throw new IOException("Incomplete binary-delimited PDU");
+            }
+            buff.write(byteRead);
+            if(endMatcher.accept((byte) byteRead)) {
+                return buff.toByteArray();
             }
         }
-        if(startSequenceEncountered) {
-            int currentDetectionEndIndex = 0;
-            // Look for the end of the message
-            while (!endOfStreamReached) {
-                // Read one byte, until the end of the stream
-                int byteRead = is.read();
-                if (byteRead == -1) {
-                    throw new IOException("Incomplete binary-delimited PDU");
-                } else {
-                    byte theByte = (byte) (byteRead & 0xFF);
-                    // Check if the byte is equal to the byte pointed by currentDetectionEndIndex
-                    if(theByte == this.endSequence[currentDetectionEndIndex]) {
-                        // Increment the currentDetectionEndIndex by one
-                        currentDetectionEndIndex++;
-                        // Check if a full message must be returned after this byte
-                        if(currentDetectionEndIndex == this.endSequence.length) {
-                            endOfStreamReached = true;
-                        }
-                    } else {
-                        // Reset the currentDetectionIndex
-                        currentDetectionEndIndex = 0;
-                    }
-                    // Add the byte to the output
-                    buff.write(theByte);
-                }
-            }
-        }
-        // Return the byte array
-        return buff.toByteArray();
     }
 }

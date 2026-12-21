@@ -376,6 +376,9 @@ delimiter, as sequence of ASCII characters, is found. For instance, for ASCII pr
 delimiter (as in the example file), the string "\n" shall be used. The following sub-element is defined.
 ** Element *<delimiter>* (mandatory, string): string that identifies the end of message.
 
+Delimiter sequences must be nonempty. Overlapping prefixes are matched at the earliest occurrence; the returned PDU
+includes the configured delimiter sequences.
+
 Each connection shall contain a *<route>* element, containing the mapping and protocol configuration. The purpose of the
 route configuration section is to:
 

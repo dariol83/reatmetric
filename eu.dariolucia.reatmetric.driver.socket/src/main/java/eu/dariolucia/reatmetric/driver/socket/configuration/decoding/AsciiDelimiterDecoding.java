@@ -42,6 +42,7 @@ public class AsciiDelimiterDecoding implements IDecodingStrategy {
 
     public void setDelimiterCharacters(String delimiterCharacters) {
         this.delimiterCharacters = delimiterCharacters;
+        this.delimiterSequence = null;
     }
 
     private transient byte[] delimiterSequence;
@@ -50,10 +51,9 @@ public class AsciiDelimiterDecoding implements IDecodingStrategy {
     public byte[] readMessage(InputStream is, AbstractConnectionConfiguration configuration) throws IOException {
         // First of all, convert the delimiterCharacters into the equivalent byte array
         convertDelimiter(configuration);
+        DelimiterMatcher matcher = new DelimiterMatcher(this.delimiterSequence);
         // Allocate a temporary buffer
         ByteArrayOutputStream buff = new ByteArrayOutputStream();
-        // Reset internals
-        int currentDetectionIndex = 0;
         // Start reading
         boolean endOfStreamReached = false;
         while (!endOfStreamReached) {
@@ -66,18 +66,7 @@ public class AsciiDelimiterDecoding implements IDecodingStrategy {
                 throw new IOException("Incomplete ASCII-delimited PDU");
             } else {
                 byte theByte = (byte) (byteRead & 0xFF);
-                // Check if the byte is equal to the byte pointed by currentDetectionIndex
-                if(theByte == this.delimiterSequence[currentDetectionIndex]) {
-                    // Increment the currentDetectionIndex by one
-                    currentDetectionIndex++;
-                    // Check if a full message must be returned after this byte
-                    if(currentDetectionIndex == this.delimiterSequence.length) {
-                        endOfStreamReached = true;
-                    }
-                } else {
-                    // Reset the currentDetectionIndex
-                    currentDetectionIndex = 0;
-                }
+                endOfStreamReached = matcher.accept(theByte);
                 // Add the byte to the output
                 buff.write(theByte);
             }
@@ -86,8 +75,11 @@ public class AsciiDelimiterDecoding implements IDecodingStrategy {
         return buff.toByteArray();
     }
 
-    private void convertDelimiter(AbstractConnectionConfiguration configuration) {
+    private void convertDelimiter(AbstractConnectionConfiguration configuration) throws IOException {
         if(this.delimiterSequence == null) {
+            if(this.delimiterCharacters == null) {
+                throw new IOException("ASCII delimiter must not be null");
+            }
             String delimiterCharactersReplaced = delimiterCharacters.replace("\\n", "\n")
                     .replace("\\r", "\r").replace("\\t", "\t");
             this.delimiterSequence = delimiterCharactersReplaced.getBytes(configuration.getAsciiEncoding().getCharset());

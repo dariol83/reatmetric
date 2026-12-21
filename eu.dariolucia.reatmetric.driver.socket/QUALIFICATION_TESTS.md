@@ -39,3 +39,10 @@ active after EOF, and fixed/length-field readers forwarded truncated PDUs. The
 offline module test command above passed all 20 tests after the fix. Loopback
 tests close the peer at every prefix of each framing strategy and assert that
 the connection becomes inactive without forwarding an incomplete PDU.
+
+## 2026-12-21 — RMSOCK-006
+
+Before the fix, the overlap and empty-delimiter cases failed for both ASCII
+and binary framing. The offline module test command above passed all 24 tests
+after the fix, including comparisons against independent string searches for
+AB, AAB and ABAB and consecutive binary frames.
