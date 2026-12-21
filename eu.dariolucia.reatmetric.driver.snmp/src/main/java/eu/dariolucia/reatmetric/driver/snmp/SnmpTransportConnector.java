@@ -147,6 +147,16 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     if ((responseEvent != null) && (responseEvent.getResponse() != null)) {
                         Instant generationTime = Instant.now();
                         distributeRawData(responseEvent, generationTime, group);
+                        PDU response = responseEvent.getResponse();
+                        if (response.getType() != PDU.RESPONSE || response.getErrorStatus() != PDU.noError
+                                || response.getErrorIndex() != 0) {
+                            int index = response.getErrorIndex();
+                            String oid = index > 0 && index <= request.size() ? request.get(index - 1).getOid().toString() : "unknown";
+                            LOG.warning("SNMP GET failed or returned an invalid response for group " + group.getName()
+                                    + ": status=" + response.getErrorStatus() + ", index=" + index + ", OID=" + oid);
+                            updateAlarmState(AlarmState.ALARM);
+                            return;
+                        }
                         List<ParameterSample> parameterSamples = group.mapResponse(device, responseEvent, generationTime);
                         injectSamples(parameterSamples);
                         updateAlarmState(AlarmState.NOMINAL);

@@ -156,3 +156,5 @@ identify e.g. how many CPU parameters will have to create.
 SET execution is reported successful only when the agent returns a successful RESPONSE with the requested OIDs. An agent error or malformed response produces a fatal execution report; the log identifies the status, error index and requested OID when available.
 
 Driver shutdown disposes its prepared SNMP connectors and closes their sessions.
+
+A GET response with an error status or invalid response header raises an acquisition alarm and is not mapped to telemetry. If PDU distribution is enabled, the response is still archived with GOOD quality to indicate an intact received PDU; its error status describes the failed operation.
