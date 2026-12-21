@@ -24,6 +24,10 @@ import java.io.InputStream;
 
 public interface IDecodingStrategy {
 
+    /**
+     * Reads one complete PDU. A clean end of stream is reported as an
+     * {@link java.io.EOFException}; an incomplete PDU is reported as an IOException.
+     */
     byte[] readMessage(InputStream is, AbstractConnectionConfiguration configuration) throws IOException;
 
 }

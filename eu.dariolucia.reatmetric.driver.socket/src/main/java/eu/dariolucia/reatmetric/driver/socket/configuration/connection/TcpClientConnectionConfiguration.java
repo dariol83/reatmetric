@@ -23,6 +23,7 @@ import jakarta.xml.bind.annotation.XmlAttribute;
 import jakarta.xml.bind.annotation.XmlTransient;
 
 import java.io.FilterInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -100,7 +101,8 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
                     readAndForward();
                 } catch (Exception e) {
                     if(isOpen()) {
-                        LOG.log(Level.WARNING, String.format("%s: error while reading from connection to %s:%d: %s", getName(), getHost(), getRemotePort(), e.getMessage()), e);
+                        Level level = e instanceof EOFException ? Level.FINE : Level.WARNING;
+                        LOG.log(level, String.format("%s: error while reading from connection to %s:%d: %s", getName(), getHost(), getRemotePort(), e.getMessage()), e);
                     }
                     // Cleanup
                     cleanup();

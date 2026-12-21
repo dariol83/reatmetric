@@ -22,6 +22,7 @@ import jakarta.xml.bind.annotation.XmlAccessType;
 import jakarta.xml.bind.annotation.XmlAccessorType;
 import jakarta.xml.bind.annotation.XmlAttribute;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -44,9 +45,15 @@ public class FixedLengthDecoding implements IDecodingStrategy {
 
     @Override
     public byte[] readMessage(InputStream is, AbstractConnectionConfiguration configuration) throws IOException {
+        if(length <= 0) {
+            throw new IOException("Fixed frame length must be positive");
+        }
         byte[] data = is.readNBytes(length);
         if(data.length == 0) {
-            throw new IOException("End of stream");
+            throw new EOFException("End of stream");
+        }
+        if(data.length != length) {
+            throw new IOException("Incomplete fixed-length PDU: expected " + length + " bytes, received " + data.length);
         }
         return data;
     }

@@ -23,6 +23,7 @@ import jakarta.xml.bind.annotation.XmlAccessorType;
 import jakarta.xml.bind.annotation.XmlAttribute;
 
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -129,7 +130,10 @@ public class LengthFieldDecoding implements IDecodingStrategy {
         if(this.headerNbBytesToSkip > 0) {
             byte[] skipBytes = is.readNBytes(this.headerNbBytesToSkip);
             if (skipBytes.length == 0) {
-                throw new IOException("End of stream when reading the header bytes to skip");
+                throw new EOFException("End of stream before the header");
+            }
+            if (skipBytes.length != this.headerNbBytesToSkip) {
+                throw new IOException("Incomplete header bytes");
             }
             buff.write(skipBytes);
         }
@@ -139,7 +143,13 @@ public class LengthFieldDecoding implements IDecodingStrategy {
         // Read fieldLength bytes
         byte[] lengthField = is.readNBytes(this.fieldLength);
         if(lengthField.length == 0) {
-            throw new IOException("End of stream when reading the length field");
+            if(buff.size() == 0) {
+                throw new EOFException("End of stream before the length field");
+            }
+            throw new IOException("Incomplete PDU: missing length field");
+        }
+        if(lengthField.length != this.fieldLength) {
+            throw new IOException("Incomplete length field");
         }
         buff.write(lengthField);
         // Depending on the endianness, compute the number
@@ -176,8 +186,8 @@ public class LengthFieldDecoding implements IDecodingStrategy {
         }
         // Read the message
         byte[] restOfMessage = is.readNBytes((int) lengthValue);
-        if(restOfMessage.length == 0) {
-            throw new IOException("End of stream when reading the message (" + lengthValue + " bytes)");
+        if(restOfMessage.length == 0 || restOfMessage.length != lengthValue) {
+            throw new IOException("Incomplete PDU body: expected " + lengthValue + " bytes, received " + restOfMessage.length);
         }
         buff.write(restOfMessage);
         // Return the message

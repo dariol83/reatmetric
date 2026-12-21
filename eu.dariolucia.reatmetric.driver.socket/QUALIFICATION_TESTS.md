@@ -31,3 +31,11 @@ Before the fix, timeout-split frames were corrupted or lost with each of the
 four TCP decoding strategies. The offline module test command above passed all
 16 tests after the fix. The new loopback cases pause beyond the socket timeout
 at every byte split, then verify both the original and the following frame.
+
+## 2026-12-21 — RMSOCK-005
+
+The four EOF regression cases failed before the fix: delimiter readers stayed
+active after EOF, and fixed/length-field readers forwarded truncated PDUs. The
+offline module test command above passed all 20 tests after the fix. Loopback
+tests close the peer at every prefix of each framing strategy and assert that
+the connection becomes inactive without forwarding an incomplete PDU.

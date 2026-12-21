@@ -23,6 +23,7 @@ import jakarta.xml.bind.annotation.XmlAccessorType;
 import jakarta.xml.bind.annotation.XmlElement;
 
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -59,8 +60,10 @@ public class AsciiDelimiterDecoding implements IDecodingStrategy {
             // Read one byte, until the end of the stream
             int byteRead = is.read();
             if (byteRead == -1) {
-                // End of stream
-                endOfStreamReached = true;
+                if(buff.size() == 0) {
+                    throw new EOFException("End of stream");
+                }
+                throw new IOException("Incomplete ASCII-delimited PDU");
             } else {
                 byte theByte = (byte) (byteRead & 0xFF);
                 // Check if the byte is equal to the byte pointed by currentDetectionIndex

@@ -25,6 +25,7 @@ import jakarta.xml.bind.annotation.XmlAttribute;
 import jakarta.xml.bind.annotation.adapters.XmlJavaTypeAdapter;
 
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -72,8 +73,10 @@ public class BinaryDelimiterDecoding implements IDecodingStrategy {
             // Read one byte, until the end of the stream
             int byteRead = is.read();
             if (byteRead == -1) {
-                // End of stream
-                endOfStreamReached = true;
+                if(buff.size() == 0) {
+                    throw new EOFException("End of stream before a binary PDU");
+                }
+                throw new IOException("Incomplete binary start sequence");
             } else {
                 byte theByte = (byte) (byteRead & 0xFF);
                 // Check if the byte is equal to the byte pointed by currentDetectionStartIndex
@@ -101,8 +104,7 @@ public class BinaryDelimiterDecoding implements IDecodingStrategy {
                 // Read one byte, until the end of the stream
                 int byteRead = is.read();
                 if (byteRead == -1) {
-                    // End of stream
-                    endOfStreamReached = true;
+                    throw new IOException("Incomplete binary-delimited PDU");
                 } else {
                     byte theByte = (byte) (byteRead & 0xFF);
                     // Check if the byte is equal to the byte pointed by currentDetectionEndIndex
