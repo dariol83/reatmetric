@@ -164,3 +164,5 @@ SNMP null and exception-valued bindings are not converted into parameter samples
 SET requires a dotted numeric OID and a non-null value. Strings are encoded as octet strings; numeric values must be exactly representable as signed Integer32. Out-of-range, fractional and non-finite numbers are rejected. Existing configurations relying on narrowing or null SET values must be corrected.
 
 The driver selects a TCP or UDP SNMP4J transport according to the connection-string protocol. Other or invalid address types are rejected.
+
+Queued SET commands are bound to the session on which they were admitted. A command that reaches dispatch after that session is replaced fails release instead of being sent on the new session.

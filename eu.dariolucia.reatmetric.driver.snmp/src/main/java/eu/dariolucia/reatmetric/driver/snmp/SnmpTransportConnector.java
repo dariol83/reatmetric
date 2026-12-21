@@ -266,15 +266,16 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     "processed by this connector");
         }
         // OK, forward in separate task, use timer, one-off
+        Snmp admittedConnection = connection;
         this.deviceTimer.schedule(new TimerTask() {
             @Override
             public void run() {
-                dispatchActivity(activityInvocation);
+                dispatchActivity(activityInvocation, admittedConnection);
             }
         }, 0);
     }
 
-    private void dispatchActivity(IActivityHandler.ActivityInvocation activityInvocation) {
+    private void dispatchActivity(IActivityHandler.ActivityInvocation activityInvocation, Snmp admittedConnection) {
         Instant time = Instant.now();
         // Notify attempt to dispatch
         reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
@@ -284,7 +285,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         Snmp theConnection = null;
         synchronized (SnmpTransportConnector.this) {
             theConnection = connection;
-            if (theConnection == null) {
+            if (theConnection == null || theConnection != admittedConnection) {
                 // No connection, release failed
                 reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
                         ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,

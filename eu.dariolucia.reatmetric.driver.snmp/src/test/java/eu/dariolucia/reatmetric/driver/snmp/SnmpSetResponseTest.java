@@ -77,14 +77,12 @@ class SnmpSetResponseTest {
             IActivityHandler.ActivityInvocation invocation = new IActivityHandler.ActivityInvocation(
                     new LongUniqueId(1), 1, Instant.now(), SystemEntityPath.fromString("TEST.SET"), "SET",
                     Map.of("OID", "1.3.6.1.2.1.1.1.0", "Value", 1), Map.of(), "test", "test");
-            Method dispatch = SnmpTransportConnector.class.getDeclaredMethod("dispatchActivity", IActivityHandler.ActivityInvocation.class);
+            Method dispatch = SnmpTransportConnector.class.getDeclaredMethod("dispatchActivity", IActivityHandler.ActivityInvocation.class, Snmp.class);
             dispatch.setAccessible(true);
-            dispatch.invoke(connector, invocation);
+            dispatch.invoke(connector, invocation, connection.get(connector));
             return reports;
         } finally {
             connector.dispose();
         }
     }
 }
-
-

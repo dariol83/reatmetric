@@ -11,3 +11,5 @@
 - 2026-12-21, RMSNMP-005: SnmpSetEncodingTest reproduced Integer32 overflow before the fix. Boundary, overflow, fractional, non-finite, missing value, malformed OID and string cases pass after the change; the existing SNMP tests also pass.
 
 - 2026-12-21, RMSNMP-006: SnmpTransportSelectionTest reproduced the TCP-to-UDP mapping mismatch before the fix. Mapping-selection and existing SNMP tests pass. No live-agent UDP/TCP interoperability was tested.
+
+- 2026-12-21, RMSNMP-007: SnmpSessionCommandTest reproduced sending a queued command on a replacement session using latches. It and existing SNMP tests pass after binding admission to the original session. Immediate completion on disposal and in-flight uncertainty remain covered by findings 010 and 017.
