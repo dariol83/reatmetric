@@ -207,3 +207,11 @@ JUnit reproduced disposal returning successfully with a blocked route worker.
 Shutdown rejects new admission and reopening, closes transports, finalizes route
 state and reports failure if workers do not terminate within the deadline.
 The socket-module offline Maven test run passed all 92 tests.
+
+## RMSOCK-028 verification release timing
+
+JUnit reproduced the verification timer starting on registration and checks a
+write lasting longer than the verification interval. Registration remains early;
+the timer starts after successful transmission and early acknowledgements wait for
+write completion. Events are resolved in route queue order.
+The socket-module offline Maven test run passed all 94 tests.

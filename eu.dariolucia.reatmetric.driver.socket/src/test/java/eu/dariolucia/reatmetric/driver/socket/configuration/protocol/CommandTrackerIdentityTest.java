@@ -76,6 +76,8 @@ class CommandTrackerIdentityTest {
                     Pair.of(new byte[0], Map.of("id", 2)));
             acquire.invoke(route, first);
             acquire.invoke(route, second);
+            method("startTimeoutTimer", CommandTracker.class).invoke(route, first);
+            method("startTimeoutTimer", CommandTracker.class).invoke(route, second);
             first.announceVerificationStages(processor);
             second.announceVerificationStages(processor);
 

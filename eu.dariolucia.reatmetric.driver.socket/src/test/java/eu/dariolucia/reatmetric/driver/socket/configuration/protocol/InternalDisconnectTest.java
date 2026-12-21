@@ -132,6 +132,7 @@ class InternalDisconnectTest {
             CommandTracker tracker = (CommandTracker) register.invoke(route, now, invocation, mapping,
                     Pair.of(new byte[] {1}, Map.of("id", trackers.size() + 1)));
             acquire.invoke(route, tracker);
+            method("startTimeoutTimer", CommandTracker.class).invoke(route, tracker);
             tracker.announceVerificationStages(processor);
             trackers.add(tracker);
         }

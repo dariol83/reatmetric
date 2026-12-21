@@ -267,6 +267,7 @@ class SessionVerificationTest {
         CommandTracker tracker = (CommandTracker) register.invoke(route, now, invocation, mapping,
                 Pair.of(new byte[] {1}, Map.of()));
         acquire.invoke(route, tracker);
+        method("startTimeoutTimer", CommandTracker.class).invoke(route, tracker);
         return tracker;
     }
 

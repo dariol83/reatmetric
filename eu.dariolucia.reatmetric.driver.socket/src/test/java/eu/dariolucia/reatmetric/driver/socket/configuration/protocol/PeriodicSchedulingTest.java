@@ -72,6 +72,10 @@ class PeriodicSchedulingTest {
                 register.setAccessible(true);
                 CommandTracker tracker = (CommandTracker) register.invoke(other, Instant.now(), null, mapping,
                         Pair.of(new byte[] {1}, Map.of()));
+                Method startTimer = RouteConfiguration.class.getDeclaredMethod("startTimeoutTimer", CommandTracker.class);
+                startTimer.setAccessible(true);
+                startTimer.invoke(other, tracker);
+                assertTrue(tracker.isAlive());
                 assertTimeoutPreemptively(Duration.ofMillis(3200), () -> {
                     while (tracker.isAlive()) {
                         Thread.sleep(10);

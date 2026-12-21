@@ -81,6 +81,9 @@ class RouteIsolationTest {
             register.setAccessible(true);
             CommandTracker tracker = (CommandTracker) register.invoke(route, Instant.now(), null, mapping,
                     Pair.of(new byte[] {1}, Map.of()));
+            Method startTimer = RouteConfiguration.class.getDeclaredMethod("startTimeoutTimer", CommandTracker.class);
+            startTimer.setAccessible(true);
+            startTimer.invoke(route, tracker);
             driver.execute(route, () -> awaitRelease(blocked, release));
             assertTrue(blocked.await(1, TimeUnit.SECONDS));
             for(int i = 0; i < route.getQueueCapacity(); ++i) {

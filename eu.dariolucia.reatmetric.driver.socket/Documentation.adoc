@@ -564,6 +564,8 @@ has the following structure:
 identifier value. If null, this information is not used.
 ** Attribute _timeout_ (optional, integer, default: 5): overall timeout in seconds for the command to be fully verified,
 since its successful release (activity occurrence transitioned to TRANSMISSION).
+Correlation is registered before sending so an acknowledgement arriving during the write can be processed after release;
+the timeout starts only after the write succeeds. Acknowledgements and timeout events are handled in route queue order.
 ** List of *<acceptance>* elements (optional): a list of elements detailing the checks for confirming the acceptance of
 the outbound message by the endpoint. The checks are executed in order of definition.
 ** List of *<execution>* elements (optional): a list of elements detailing the checks for confirming the execution of

@@ -369,7 +369,7 @@ public class RouteConfiguration {
         }
         // No mapping? Message ignored for injection, check for verification
         String verificationSecondaryId = secondaryId;
-        if(writingTracker != null && progressMessageId2commandTracker.containsKey(messageId + "_" + secondaryId)) {
+        if(writingTracker != null && progressMessageId2commandTracker.containsKey(messageId + "_" + Objects.toString(secondaryId, ""))) {
             Map<String, Object> savedMessage = new LinkedHashMap<>(decodedMessage);
             deferVerification(() -> {
                 if(getParentConnection().isSessionCurrent(generation)) {
@@ -772,6 +772,7 @@ public class RouteConfiguration {
             recordPostSendDelay(mapping);
             finalizeTracker(tracker);
         } else {
+            startTimeoutTimer(tracker);
             tracker.announceVerificationStages(this.dataProcessor);
             // Wait post send delay
             recordPostSendDelay(mapping);
@@ -1118,8 +1119,6 @@ public class RouteConfiguration {
                     List<CommandTracker> trackers = this.progressMessageId2commandTracker.computeIfAbsent(s, a -> new LinkedList<>());
                     trackers.add(tracker);
                 }
-                // Start the timer for timeout
-                startTimeoutTimer(tracker);
             }
         } catch (RuntimeException e) {
             deregisterFromVerifier(tracker);
