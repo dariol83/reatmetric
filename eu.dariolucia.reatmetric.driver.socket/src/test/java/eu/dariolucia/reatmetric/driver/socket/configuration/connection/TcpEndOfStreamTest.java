@@ -73,7 +73,7 @@ class TcpEndOfStreamTest {
             CountDownLatch disconnected = new CountDownLatch(1);
             RouteConfiguration route = new RouteConfiguration() {
                 @Override
-                public void onBinaryMessageReceived(byte[] message) {
+                public void onBinaryMessageReceived(byte[] message, long generation) {
                     forwarded.incrementAndGet();
                 }
             };

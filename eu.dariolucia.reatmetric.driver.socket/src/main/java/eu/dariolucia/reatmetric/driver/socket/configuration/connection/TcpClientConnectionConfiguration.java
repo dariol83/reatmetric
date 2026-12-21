@@ -146,11 +146,12 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
             throw new IOException("No input stream from socket");
         }
         try {
+            long generation = getSessionGeneration();
             // Read the message
             byte[] message = getDecodingStrategy().readMessage(
                     new FrameInputStream(is, this.socket, getTimeout(), getPduAssemblyTimeout()), this);
             // At this stage, whatever other exception you might have, it is not related to the connection, so log and go ahead
-            forwardToRoute(message);
+            forwardToRoute(message, generation);
         } catch (SocketTimeoutException e) {
             // Just return, this method will be immediately called again, in case the reading must go on
         } catch (IOException e) {
@@ -316,17 +317,23 @@ public class TcpClientConnectionConfiguration extends AbstractConnectionConfigur
 
     @Override
     public boolean writeMessage(byte[] message) throws IOException {
-        if(isOpen()) {
-            OutputStream os = this.outputStream;
-            if(os != null) {
-                os.write(message);
-                os.flush();
-                return true;
-            } else {
+        return writeMessage(message, getSessionGeneration());
+    }
+
+    @Override
+    public boolean writeMessage(byte[] message, long generation) throws IOException {
+        OutputStream os;
+        synchronized (this) {
+            if(!isSessionCurrent(generation)) {
                 return false;
             }
-        } else {
+            os = this.outputStream;
+        }
+        if(os == null) {
             return false;
         }
+        os.write(message);
+        os.flush();
+        return true;
     }
 }

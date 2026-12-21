@@ -190,16 +190,34 @@ public class RouteConfiguration {
     }
 
     public void notifyConnectionDisconnection() {
+        notifyConnectionDisconnection(parentConnection != null ? parentConnection.getSessionGeneration() : 0);
+    }
+
+    public void notifyConnectionDisconnection(long generation) {
+        if(this.dataProcessor == null) {
+            internalConnectionDisconnection(generation);
+        } else {
+            this.dataProcessor.execute(() -> internalConnectionDisconnection(generation));
+        }
+    }
+
+    private void internalConnectionDisconnection(long generation) {
         if(LOG.isLoggable(Level.FINE)) {
             LOG.log(Level.FINE, String.format("Resetting verification trackers and connection usage state on %s", getName()));
         }
         List<CommandTracker> trackers = new LinkedList<>(activeCommandTrackers);
         for(CommandTracker ct : trackers) {
-            try {
-                ct.unknownVerification(this.dataProcessor);
-            } finally {
-                finalizeTracker(ct);
+            if(ct.getSessionGeneration() == generation) {
+                try {
+                    ct.unknownVerification(this.dataProcessor);
+                } finally {
+                    finalizeTracker(ct);
+                }
             }
+        }
+        outboundMessage2lastCommand.entrySet().removeIf(entry -> entry.getValue().getSessionGeneration() == generation);
+        if(lastDispatchedCommand != null && lastDispatchedCommand.getSessionGeneration() == generation) {
+            lastDispatchedCommand = null;
         }
     }
 
@@ -302,8 +320,16 @@ public class RouteConfiguration {
     }
 
     public void onBinaryMessageReceived(byte[] message) {
+        onBinaryMessageReceived(message, getParentConnection().getSessionGeneration());
+    }
+
+    public void onBinaryMessageReceived(byte[] message, long generation) {
         Instant receivedTime = Instant.now();
-        this.dataProcessor.execute(() -> internalBinaryMessageReceived(message, receivedTime));
+        this.dataProcessor.execute(() -> {
+            if(getParentConnection().isSessionCurrent(generation)) {
+                internalBinaryMessageReceived(message, receivedTime);
+            }
+        });
     }
 
     private void internalBinaryMessageReceived(byte[] message, Instant receivedTime) {
@@ -347,8 +373,16 @@ public class RouteConfiguration {
     }
 
     public void onAsciiMessageReceived(String message, byte[] rawMessage) {
+        onAsciiMessageReceived(message, rawMessage, getParentConnection().getSessionGeneration());
+    }
+
+    public void onAsciiMessageReceived(String message, byte[] rawMessage, long generation) {
         final Instant receivedTime = Instant.now();
-        this.dataProcessor.execute(() -> internalAsciiMessageReceived(message, rawMessage, receivedTime));
+        this.dataProcessor.execute(() -> {
+            if(getParentConnection().isSessionCurrent(generation)) {
+                internalAsciiMessageReceived(message, rawMessage, receivedTime);
+            }
+        });
     }
 
     private void internalAsciiMessageReceived(String message, byte[] rawMessage, Instant receivedTime) {
@@ -394,6 +428,9 @@ public class RouteConfiguration {
             LOG.log(Level.FINER, String.format("Dispatching activity %s (%s) on route %s", activityInvocation.getPath(), activityInvocation.getActivityOccurrenceId(), getName()));
         }
         Instant time = Instant.now();
+        long admittedGeneration = getParentConnection().getSessionGeneration();
+        boolean admittedOnActiveSession = getParentConnection().isSessionCurrent(admittedGeneration);
+        boolean bindToSession = admittedOnActiveSession || getParentConnection().getInit() == InitType.CONNECTOR;
         // Get the mapped OutboundMessageMapping
         OutboundMessageMapping mapping = getOutboundMessageFor(activityInvocation);
         if(mapping == null) {
@@ -408,7 +445,8 @@ public class RouteConfiguration {
         }
         // If the connection is one of those requiring a single command active at a time, then put the command in the dispatch
         // phase only if you actually can
-        if(isCommandLock()) {
+        boolean commandLockAcquired = isCommandLock();
+        if(commandLockAcquired) {
             try {
                 connectionSequencer.acquire();
                 if(LOG.isLoggable(Level.FINE)) {
@@ -419,7 +457,25 @@ public class RouteConfiguration {
             }
         }
         // At this stage, the work can be done fully asynchronously
-        this.dataProcessor.execute(() -> internalDispatch(activityInvocation, time, mapping, encodedCommand));
+        this.dataProcessor.execute(() -> {
+            if(bindToSession && !getParentConnection().isSessionCurrent(admittedGeneration)) {
+                try {
+                    reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+                            ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME,
+                            ActivityReportState.PENDING, ActivityOccurrenceState.TRANSMISSION);
+                    reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+                            ActivityOccurrenceState.TRANSMISSION, ActivityOccurrenceReport.RELEASE_REPORT_NAME,
+                            ActivityReportState.FATAL, ActivityOccurrenceState.TRANSMISSION);
+                } finally {
+                    if(commandLockAcquired) {
+                        connectionSequencer.release();
+                    }
+                }
+            } else {
+                internalDispatch(activityInvocation, time, mapping, encodedCommand,
+                        bindToSession ? admittedGeneration : 0);
+            }
+        });
     }
 
     public void startDispatchingOfPeriodicCommands() {
@@ -465,6 +521,11 @@ public class RouteConfiguration {
         if(!getParentConnection().isOpen()) {
             return;
         }
+        long admittedGeneration = getParentConnection().getSessionGeneration();
+        boolean admittedOnActiveSession = getParentConnection().isSessionCurrent(admittedGeneration);
+        if(!admittedOnActiveSession) {
+            return;
+        }
         // Encode command
         Pair<byte[], Map<String, Object>> encodedCommand;
         try {
@@ -474,7 +535,8 @@ public class RouteConfiguration {
             return;
         }
         // If you want a lock, wait for a while
-        if(isCommandLock()) {
+        boolean commandLockAcquired = isCommandLock();
+        if(commandLockAcquired) {
             try {
                 boolean acquired = connectionSequencer.tryAcquire(mapping.getMaxWaitingTime(), TimeUnit.MILLISECONDS);
                 if(!acquired) {
@@ -491,17 +553,30 @@ public class RouteConfiguration {
                 return;
             }
         }
-        dataProcessor.execute(() -> internalDispatch(time, mapping, encodedCommand));
+        dataProcessor.execute(() -> {
+            if(admittedOnActiveSession && !getParentConnection().isSessionCurrent(admittedGeneration)) {
+                if(commandLockAcquired) {
+                    connectionSequencer.release();
+                }
+                LOG.fine("Discarded internal command queued for a disconnected session on route " + getName());
+            } else {
+                internalDispatch(time, mapping, encodedCommand, admittedGeneration);
+            }
+        });
     }
 
     private void internalDispatch(Instant time, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand) {
+        internalDispatch(time, mapping, encodedCommand, 0);
+    }
+
+    private void internalDispatch(Instant time, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand, long expectedGeneration) {
         // ... create a dummy tracker
         CommandTracker tracker = registerToVerifier(time, null, mapping, encodedCommand);
         try {
             // If connection is on demand, start connector if connectionUsage = 0, mark connector as connectionUsage +1.
             acquireConnectionUsage(tracker);
             // Connection should be open: write command to connector
-            if(!writeToConnection(encodedCommand.getFirst())) {
+            if(!writeToConnection(encodedCommand.getFirst(), tracker, expectedGeneration)) {
                 throw new IOException("output stream not available");
             }
             // If all nominal...
@@ -540,6 +615,10 @@ public class RouteConfiguration {
     }
 
     private void internalDispatch(IActivityHandler.ActivityInvocation activityInvocation, Instant time, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand) {
+        internalDispatch(activityInvocation, time, mapping, encodedCommand, 0);
+    }
+
+    private void internalDispatch(IActivityHandler.ActivityInvocation activityInvocation, Instant time, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand, long expectedGeneration) {
         // Notify attempt to dispatch
         reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
                 ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.PENDING,
@@ -554,7 +633,7 @@ public class RouteConfiguration {
                 throw new IOException("Connection of route " + getName() + " not open");
             }
             // Write command to connector
-            if(!writeToConnection(encodedCommand.getFirst())) {
+            if(!writeToConnection(encodedCommand.getFirst(), tracker, expectedGeneration)) {
                 throw new IOException("output stream not available");
             }
             // If all nominal...
@@ -610,6 +689,7 @@ public class RouteConfiguration {
             getParentConnection().openConnection();
             getParentConnection().waitForActive(2000);
         }
+        tracker.setSessionGeneration(getParentConnection().getSessionGeneration());
     }
 
     private void releaseConnectionUsage() {
@@ -665,8 +745,13 @@ public class RouteConfiguration {
         }
     }
 
-    private boolean writeToConnection(byte[] encodedCommand) throws IOException {
-        return getParentConnection().writeMessage(encodedCommand);
+    private boolean writeToConnection(byte[] encodedCommand, CommandTracker tracker, long expectedGeneration) throws IOException {
+        long generation = tracker.getSessionGeneration();
+        if(expectedGeneration != 0 && generation != expectedGeneration) {
+            return false;
+        }
+        return generation == 0 ? getParentConnection().writeMessage(encodedCommand)
+                : getParentConnection().writeMessage(encodedCommand, generation);
     }
 
     private CommandTracker registerToVerifier(Instant time, IActivityHandler.ActivityInvocation activityInvocation, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand) {
@@ -675,6 +760,7 @@ public class RouteConfiguration {
         }
 
         CommandTracker tracker = new CommandTracker(time, activityInvocation, mapping, encodedCommand, getName());
+        tracker.setSessionGeneration(getParentConnection().getSessionGeneration());
         tracker.setOwnsCommandLock(isCommandLock());
         // Register in the tracker list
         activeCommandTrackers.add(tracker);
@@ -703,6 +789,9 @@ public class RouteConfiguration {
     }
 
     private void timeout(CommandTracker tracker) {
+        if(tracker.getSessionGeneration() != 0 && !getParentConnection().isSessionCurrent(tracker.getSessionGeneration())) {
+            return;
+        }
         if(LOG.isLoggable(Level.FINE)) {
             LOG.log(Level.FINE, String.format("Timeout for outbound message tracker %s on route %s", tracker.getId(), getName()));
         }

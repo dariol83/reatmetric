@@ -54,7 +54,7 @@ class UdpConnectionConfigurationTest {
             BlockingQueue<byte[]> received = new LinkedBlockingQueue<>();
             RouteConfiguration route = new RouteConfiguration() {
                 @Override
-                public void onBinaryMessageReceived(byte[] message) {
+                public void onBinaryMessageReceived(byte[] message, long generation) {
                     received.add(message);
                 }
             };
@@ -90,7 +90,7 @@ class UdpConnectionConfigurationTest {
             BlockingQueue<byte[]> received = new LinkedBlockingQueue<>();
             RouteConfiguration route = new RouteConfiguration() {
                 @Override
-                public void onBinaryMessageReceived(byte[] message) {
+                public void onBinaryMessageReceived(byte[] message, long generation) {
                     received.add(message);
                 }
             };

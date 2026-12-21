@@ -27,6 +27,7 @@ public class CommandTracker {
     private boolean finalized;
     private boolean ownsCommandLock;
     private boolean ownsConnectionUsage;
+    private volatile long sessionGeneration;
 
     public CommandTracker(Instant time, IActivityHandler.ActivityInvocation activityInvocation, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand, String route) {
         this.time = time;
@@ -39,6 +40,14 @@ public class CommandTracker {
 
     public long getId() {
         return id;
+    }
+
+    void setSessionGeneration(long sessionGeneration) {
+        this.sessionGeneration = sessionGeneration;
+    }
+
+    long getSessionGeneration() {
+        return sessionGeneration;
     }
 
     synchronized void setOwnsCommandLock(boolean ownsCommandLock) {

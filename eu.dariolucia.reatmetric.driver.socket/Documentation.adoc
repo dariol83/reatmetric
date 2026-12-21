@@ -330,7 +330,8 @@ when interpreting bytes from the connection and encoding messages.
 establishment. A value of 0 means no timeout. Closing a UDP connection closes its socket to unblock an idle receive; if
 the reader does not stop within five seconds, closure fails and reopening is refused until closure is successfully retried.
 Only one session can own a connection at a time: an in-progress TCP connect is closed when shutdown begins, and a new
-session cannot start until the previous reader and route reset have completed.
+session cannot start until the previous reader has stopped. Route cleanup is serialized with route processing and is
+scoped to the session that was lost.
 For TCP, an idle read timeout leaves the connection open. Once a PDU has started, subsequent read timeouts do not discard
 its already received bytes; assembly continues until completion, the assembly deadline, or connection closure. For
 binary delimiter framing, the deadline starts when searching for the start sequence receives its first byte. PDU limit
@@ -542,6 +543,8 @@ Each dispatched command has its own verification tracker, including internally g
 independent of protocol correlation fields and activity occurrence identifiers.
 When command locking is enabled, the command retains its lock until its tracker has been finalized and its connection
 usage released. Completion, timeout, failure and disconnection share the same single-release lifecycle.
+An unexpected transport loss marks pending activity verification for that session UNKNOWN. Queued acknowledgements,
+timeouts and outbound commands from a lost session do not apply to a later session.
 
 Both the *<acceptance>* and *<execution>* elements have the following structure:
 

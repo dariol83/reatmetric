@@ -100,6 +100,7 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
             throw new IOException("No datagram socket found");
         }
         try {
+            long generation = getSessionGeneration();
             // Read the message
             byte[] message = readFromSocket(is);
             if(message.length > getMaxPduSize()) {
@@ -108,7 +109,7 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
                 return;
             }
             // At this stage, whatever other exception you might have, it is not related to the connection, so log and go ahead
-            forwardToRoute(message);
+            forwardToRoute(message, generation);
         } catch (SocketTimeoutException e) {
             // Just return, this method will be immediately called again
         }
@@ -168,16 +169,22 @@ public class UdpConnectionConfiguration extends AbstractConnectionConfiguration 
 
     @Override
     public boolean writeMessage(byte[] message) throws IOException {
-        if(isOpen() && isActive()) {
-            DatagramSocket s = this.socket;
-            if(s != null) {
-                s.send(new DatagramPacket(message, 0, message.length));
-                return true;
-            } else {
+        return writeMessage(message, getSessionGeneration());
+    }
+
+    @Override
+    public boolean writeMessage(byte[] message, long generation) throws IOException {
+        DatagramSocket s;
+        synchronized (this) {
+            if(!isSessionCurrent(generation)) {
                 return false;
             }
-        } else {
+            s = this.socket;
+        }
+        if(s == null) {
             return false;
         }
+        s.send(new DatagramPacket(message, 0, message.length));
+        return true;
     }
 }

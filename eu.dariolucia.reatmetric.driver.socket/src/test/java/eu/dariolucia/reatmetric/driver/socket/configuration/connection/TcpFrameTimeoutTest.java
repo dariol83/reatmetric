@@ -72,7 +72,7 @@ class TcpFrameTimeoutTest {
         BlockingQueue<byte[]> received = new LinkedBlockingQueue<>();
         RouteConfiguration route = new RouteConfiguration() {
             @Override
-            public void onBinaryMessageReceived(byte[] message) {
+            public void onBinaryMessageReceived(byte[] message, long generation) {
                 received.add(message);
             }
         };

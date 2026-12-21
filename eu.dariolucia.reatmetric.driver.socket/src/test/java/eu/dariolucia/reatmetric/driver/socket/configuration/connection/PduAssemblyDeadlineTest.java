@@ -48,7 +48,7 @@ class PduAssemblyDeadlineTest {
         AtomicInteger forwarded = new AtomicInteger();
         RouteConfiguration route = new RouteConfiguration() {
             @Override
-            public void onBinaryMessageReceived(byte[] message) {
+            public void onBinaryMessageReceived(byte[] message, long generation) {
                 forwarded.incrementAndGet();
                 delivered.countDown();
             }

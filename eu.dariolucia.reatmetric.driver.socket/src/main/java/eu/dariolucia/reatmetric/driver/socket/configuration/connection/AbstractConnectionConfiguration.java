@@ -231,6 +231,9 @@ public abstract class AbstractConnectionConfiguration {
     private Thread closingThread;
 
     @XmlTransient
+    private volatile long sessionGeneration;
+
+    @XmlTransient
     private volatile IConnectionStatusListener listener;
 
     public void setListener(IConnectionStatusListener listener) {
@@ -335,6 +338,10 @@ public abstract class AbstractConnectionConfiguration {
 
     public abstract boolean writeMessage(byte[] message) throws IOException;
 
+    public boolean writeMessage(byte[] message, long generation) throws IOException {
+        return isSessionCurrent(generation) && writeMessage(message);
+    }
+
     public synchronized boolean isOpen() {
         return this.running;
     }
@@ -345,6 +352,8 @@ public abstract class AbstractConnectionConfiguration {
 
     protected void setActive(boolean active) {
         boolean oldActive;
+        boolean notifySessionLoss;
+        long generation;
         IConnectionStatusListener currentListener;
         synchronized (this) {
             if(active && !this.running) {
@@ -355,7 +364,15 @@ public abstract class AbstractConnectionConfiguration {
                 this.active.set(active);
                 this.active.notifyAll();
             }
+            if(!oldActive && active) {
+                ++sessionGeneration;
+            }
+            generation = sessionGeneration;
+            notifySessionLoss = oldActive && !active && this.running;
             currentListener = listener;
+        }
+        if(notifySessionLoss && getRoute() != null) {
+            getRoute().notifyConnectionDisconnection(generation);
         }
         if(oldActive != active && currentListener != null) {
             currentListener.onConnectionStatusUpdate(this, active);
@@ -366,6 +383,14 @@ public abstract class AbstractConnectionConfiguration {
         return active.get();
     }
 
+    public long getSessionGeneration() {
+        return sessionGeneration;
+    }
+
+    public synchronized boolean isSessionCurrent(long generation) {
+        return running && active.get() && sessionGeneration == generation;
+    }
+
     public long getRejectedPduCount() {
         return rejectedPduCount.get();
     }
@@ -374,16 +399,16 @@ public abstract class AbstractConnectionConfiguration {
         rejectedPduCount.incrementAndGet();
     }
 
-    protected void forwardToRoute(byte[] message) {
-        if(isOpen() && message != null) {
+    protected void forwardToRoute(byte[] message, long generation) {
+        if(isSessionCurrent(generation) && message != null) {
             try {
                 // If the protocol is ASCII, convert it to string and forward it to the route
                 if (getProtocol() == ProtocolType.ASCII) {
                     String messageString = new String(message, getAsciiEncoding().getCharset());
-                    getRoute().onAsciiMessageReceived(messageString, message);
+                    getRoute().onAsciiMessageReceived(messageString, message, generation);
                 } else {
                     // Otherwise inform the route directly
-                    getRoute().onBinaryMessageReceived(message);
+                    getRoute().onBinaryMessageReceived(message, generation);
                 }
             } catch (Exception e) {
                 LOG.log(Level.WARNING, "Unexpected exception while processing message from connection " + getName() + ": " + e.getMessage());

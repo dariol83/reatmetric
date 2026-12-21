@@ -77,3 +77,11 @@ permits available. The offline module test command above passed all 44 tests
 after the fix, including no-verification, acknowledgement, timeout and failed
 write paths, along with a check that a competing command cannot acquire the
 lock while the first is active.
+
+## 2026-12-21 — RMSOCK-011
+
+Before the fix, a queued acknowledgement could complete commands from both
+the old and the new session, and an old queued command could be transmitted
+after reconnection. The full offline module suite passed 46 tests after the
+change. Three targeted session tests also passed, covering those interleavings,
+a queued timeout and an abrupt loopback TCP disconnect with a pending activity.
