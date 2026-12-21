@@ -90,7 +90,7 @@ public class SocketConfiguration {
             if(conn.getName() == null || conn.getName().isBlank() || !names.add(conn.getName())) errors.add(where + ": missing or duplicate name");
             if(conn.getSource() == null || conn.getSource().isBlank() || conn.getHost() == null || conn.getHost().isBlank() || conn.getProtocol() == null || conn.getInit() == null) errors.add(where + ": source, host, protocol and init are required");
             if(conn.getLocalPort() < 0 || conn.getLocalPort() > 65535 || conn.getRemotePort() < 1 || conn.getRemotePort() > 65535) errors.add(where + ": invalid port");
-            if(conn.getTimeout() < 0 || conn.getTxBuffer() < 0 || conn.getRxBuffer() < 0 || conn.getMaxPduSize() <= 0 || conn.getPduAssemblyTimeout() <= 0 || conn.getWriteTimeout() <= 0) errors.add(where + ": invalid transport limit or timeout");
+            if(conn.getTimeout() < 0 || conn.getActivationTimeout() <= 0 || conn.getTxBuffer() < 0 || conn.getRxBuffer() < 0 || conn.getMaxPduSize() <= 0 || conn.getPduAssemblyTimeout() <= 0 || conn.getWriteTimeout() <= 0) errors.add(where + ": invalid transport limit or timeout");
             var decoder = conn.getDecodingStrategy();
             if(decoder == null || (conn instanceof TcpClientConnectionConfiguration && decoder instanceof DatagramDecoding) || (conn instanceof UdpConnectionConfiguration && !(decoder instanceof DatagramDecoding))) errors.add(where + ": incompatible or missing decoding strategy");
             if(decoder instanceof FixedLengthDecoding fixed && (fixed.getLength() <= 0 || fixed.getLength() > conn.getMaxPduSize())) errors.add(where + ": invalid fixed frame length");

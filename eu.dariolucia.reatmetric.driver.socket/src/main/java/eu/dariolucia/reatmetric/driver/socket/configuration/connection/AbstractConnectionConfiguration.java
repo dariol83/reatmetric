@@ -22,7 +22,6 @@ import eu.dariolucia.reatmetric.driver.socket.configuration.protocol.RouteConfig
 import jakarta.xml.bind.annotation.*;
 
 import java.io.IOException;
-import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
@@ -79,6 +78,9 @@ public abstract class AbstractConnectionConfiguration {
 
     @XmlAttribute(name = "write-timeout")
     private int writeTimeout = 5000;
+
+    @XmlAttribute(name = "activation-timeout")
+    private int activationTimeout = 0;
 
     @XmlElements({
             @XmlElement(name="datagramDecoding",type= DatagramDecoding.class),
@@ -192,6 +194,14 @@ public abstract class AbstractConnectionConfiguration {
 
     public int getWriteTimeout() {
         return writeTimeout;
+    }
+
+    public int getActivationTimeout() {
+        return activationTimeout == 0 ? (timeout == 0 ? 5000 : timeout) : activationTimeout;
+    }
+
+    public void setActivationTimeout(int activationTimeout) {
+        this.activationTimeout = activationTimeout;
     }
 
     public void setWriteTimeout(int writeTimeout) {
@@ -367,6 +377,9 @@ public abstract class AbstractConnectionConfiguration {
 
     protected synchronized void setOpen(boolean running) {
         this.running = running;
+        if(!running) {
+            synchronized (active) { active.notifyAll(); }
+        }
     }
 
     protected void setActive(boolean active) {
@@ -456,17 +469,18 @@ public abstract class AbstractConnectionConfiguration {
     }
 
     public boolean waitForActive(int msTimeout) {
-        long endTime = Instant.now().toEpochMilli() + msTimeout;
+        long endTime = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(msTimeout);
         synchronized (this.active) {
-            while(!active.get()) {
-                long toWait = endTime - Instant.now().toEpochMilli();
-                if(toWait <= 0) {
+            while(!active.get() && running) {
+                long remaining = endTime - System.nanoTime();
+                if(remaining <= 0) {
                     return active.get();
                 } else {
                     try {
-                        this.active.wait(toWait);
+                        java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(this.active, remaining);
                     } catch (InterruptedException e) {
-                        // Nothing to do, leave
+                        Thread.currentThread().interrupt();
+                        return false;
                     }
                 }
             }

@@ -193,3 +193,10 @@ JUnit reproduced the empty diagnostics and verifies counters and bitrate on
 simulated traffic. The counters track complete PDUs and payload bytes, not IP
 overhead. Metric overhead has not been measured at target device rates.
 The socket-module offline Maven test run passed all 88 tests.
+
+## RMSOCK-026 on-demand activation deadline
+
+JUnit reproduced the ignored activation failure and uninterruptible wait.
+Activation uses the configured deadline and interruption stops the wait while
+preserving the interrupt status.
+The socket-module offline Maven test run passed all 90 tests.

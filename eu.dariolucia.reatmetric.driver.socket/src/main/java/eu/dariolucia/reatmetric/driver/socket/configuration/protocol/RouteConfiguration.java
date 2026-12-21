@@ -1013,7 +1013,9 @@ public class RouteConfiguration {
         // On demand and first use? Start it.
         if(usages == 0 && getParentConnection().getInit() == InitType.ON_DEMAND) {
             getParentConnection().openConnection();
-            getParentConnection().waitForActive(2000);
+            if(!getParentConnection().waitForActive(getParentConnection().getActivationTimeout())) {
+                throw new IOException("Connection activation timed out or was cancelled on route " + getName());
+            }
         }
         tracker.setSessionGeneration(getParentConnection().getSessionGeneration());
     }
