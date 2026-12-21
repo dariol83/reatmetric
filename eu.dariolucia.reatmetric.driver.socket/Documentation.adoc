@@ -540,6 +540,8 @@ the outbound message by the endpoint. The checks are executed in order of defini
 
 Each dispatched command has its own verification tracker, including internally generated commands. Tracker identity is
 independent of protocol correlation fields and activity occurrence identifiers.
+When command locking is enabled, the command retains its lock until its tracker has been finalized and its connection
+usage released. Completion, timeout, failure and disconnection share the same single-release lifecycle.
 
 Both the *<acceptance>* and *<execution>* elements have the following structure:
 

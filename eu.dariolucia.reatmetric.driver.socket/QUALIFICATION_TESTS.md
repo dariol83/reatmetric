@@ -69,3 +69,11 @@ The identity regression tests reproduced removal of the wrong internal
 tracker and collisions between activity occurrences with equal low 32 bits.
 The offline module test command above passed all 40 tests after the fix,
 including reverse-order acknowledgements and verification cleanup.
+
+## 2026-12-21 — RMSOCK-010
+
+Before the fix, all four on-demand completion paths left two command-lock
+permits available. The offline module test command above passed all 44 tests
+after the fix, including no-verification, acknowledgement, timeout and failed
+write paths, along with a check that a competing command cannot acquire the
+lock while the first is active.

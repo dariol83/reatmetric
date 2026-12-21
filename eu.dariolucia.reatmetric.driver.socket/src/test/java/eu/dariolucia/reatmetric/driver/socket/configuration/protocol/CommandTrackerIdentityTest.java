@@ -64,17 +64,17 @@ class CommandTrackerIdentityTest {
             OutboundMessageMapping mapping = new OutboundMessageMapping();
             mapping.setVerification(verification);
 
-            Method acquire = method("acquireConnectionUsage");
+            Method acquire = method("acquireConnectionUsage", CommandTracker.class);
             Method register = method("registerToVerifier", Instant.class, IActivityHandler.ActivityInvocation.class,
                     OutboundMessageMapping.class, Pair.class);
             Method acknowledge = method("internalVerifyAcknowledgement", Instant.class, String.class, String.class,
                     Map.class, byte[].class, String.class);
-            acquire.invoke(route);
-            acquire.invoke(route);
             CommandTracker first = (CommandTracker) register.invoke(route, Instant.now(), null, mapping,
                     Pair.of(new byte[0], Map.of("id", 1)));
             CommandTracker second = (CommandTracker) register.invoke(route, Instant.now(), null, mapping,
                     Pair.of(new byte[0], Map.of("id", 2)));
+            acquire.invoke(route, first);
+            acquire.invoke(route, second);
             first.announceVerificationStages(processor);
             second.announceVerificationStages(processor);
 

@@ -195,15 +195,11 @@ public class RouteConfiguration {
         }
         List<CommandTracker> trackers = new LinkedList<>(activeCommandTrackers);
         for(CommandTracker ct : trackers) {
-            // Mark command verification as unknown
-            ct.unknownVerification(this.dataProcessor);
-            // Remove from verifier and reset timeout
-            deregisterFromVerifier(ct);
-        }
-        // Reset internal connection usage
-        this.connectionUsage.set(0);
-        if(connectionSequencer.availablePermits() == 0) {
-            connectionSequencer.release();
+            try {
+                ct.unknownVerification(this.dataProcessor);
+            } finally {
+                finalizeTracker(ct);
+            }
         }
     }
 
@@ -297,8 +293,7 @@ public class RouteConfiguration {
         }
         // Remove fully verified trackers
         for(CommandTracker tracker : toBeRemoved) {
-            releaseConnectionUsage();
-            deregisterFromVerifier(tracker);
+            finalizeTracker(tracker);
         }
     }
 
@@ -504,7 +499,7 @@ public class RouteConfiguration {
         CommandTracker tracker = registerToVerifier(time, null, mapping, encodedCommand);
         try {
             // If connection is on demand, start connector if connectionUsage = 0, mark connector as connectionUsage +1.
-            acquireConnectionUsage();
+            acquireConnectionUsage(tracker);
             // Connection should be open: write command to connector
             if(!writeToConnection(encodedCommand.getFirst())) {
                 throw new IOException("output stream not available");
@@ -517,9 +512,7 @@ public class RouteConfiguration {
         } catch (IOException e) {
             LOG.log(Level.SEVERE, String.format("Cannot transmit command [%s,%s] on route %s for internal dispatch: %s", mapping.getMessageDefinition().getId(), Objects.toString(mapping.getSecondaryId(),""), getName(), e.getMessage()), e);
             // connectionUsage -1, close connector if on demand and connectionUsage = 0
-            releaseConnectionUsage();
-            // If failure, then deregister verification
-            deregisterFromVerifier(tracker);
+            finalizeTracker(tracker);
         }
     }
 
@@ -528,8 +521,7 @@ public class RouteConfiguration {
         if(mapping.getVerification() == null) {
             // Wait post send delay
             waitForPostDelay(mapping);
-            releaseConnectionUsage();
-            deregisterFromVerifier(tracker);
+            finalizeTracker(tracker);
         } else {
             tracker.announceVerificationStages(this.dataProcessor);
             // Wait post send delay
@@ -556,7 +548,7 @@ public class RouteConfiguration {
         CommandTracker tracker = registerToVerifier(time, activityInvocation, mapping, encodedCommand);
         try {
             // If connection is on demand, start connector if connectionUsage = 0, mark connector as connectionUsage +1.
-            acquireConnectionUsage();
+            acquireConnectionUsage(tracker);
             // If no connection at this stage, bye
             if(!getParentConnection().isOpen()) {
                 throw new IOException("Connection of route " + getName() + " not open");
@@ -591,9 +583,7 @@ public class RouteConfiguration {
                     ActivityOccurrenceState.TRANSMISSION, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
                     ActivityOccurrenceState.TRANSMISSION);
             // connectionUsage -1, close connector if on demand and connectionUsage = 0
-            releaseConnectionUsage();
-            // If failure, then deregister verification
-            deregisterFromVerifier(tracker);
+            finalizeTracker(tracker);
         }
     }
 
@@ -607,8 +597,14 @@ public class RouteConfiguration {
         }
     }
 
-    private void acquireConnectionUsage() {
-        int usages = this.connectionUsage.getAndIncrement();
+    private void acquireConnectionUsage(CommandTracker tracker) throws IOException {
+        int usages;
+        synchronized (tracker) {
+            if(!tracker.claimConnectionUsage()) {
+                throw new IOException("Command was finalized before connection acquisition");
+            }
+            usages = this.connectionUsage.getAndIncrement();
+        }
         // On demand and first use? Start it.
         if(usages == 0 && getParentConnection().getInit() == InitType.ON_DEMAND) {
             getParentConnection().openConnection();
@@ -642,12 +638,24 @@ public class RouteConfiguration {
             // Stop timeout
             stopTimeoutTimer(tracker);
         }
-        // If command lock and no more commands pending, then be ready for the next one
-        if(isCommandLock() && activeCommandTrackers.isEmpty()) {
-            if(LOG.isLoggable(Level.FINE)) {
-                LOG.log(Level.FINE, String.format("Releasing command lock semaphore on route %s", getName()));
+    }
+
+    private void finalizeTracker(CommandTracker tracker) {
+        if(!tracker.beginFinalization()) {
+            return;
+        }
+        try {
+            deregisterFromVerifier(tracker);
+        } finally {
+            try {
+                if(tracker.takeConnectionUsage()) {
+                    releaseConnectionUsage();
+                }
+            } finally {
+                if(tracker.takeCommandLock()) {
+                    connectionSequencer.release();
+                }
             }
-            connectionSequencer.release();
         }
     }
 
@@ -667,6 +675,7 @@ public class RouteConfiguration {
         }
 
         CommandTracker tracker = new CommandTracker(time, activityInvocation, mapping, encodedCommand, getName());
+        tracker.setOwnsCommandLock(isCommandLock());
         // Register in the tracker list
         activeCommandTrackers.add(tracker);
         if(mapping.getVerification() != null) {
@@ -678,9 +687,6 @@ public class RouteConfiguration {
             }
             // Start the timer for timeout
             startTimeoutTimer(tracker);
-        } else {
-            // No verification, no active tracking
-            activeCommandTrackers.remove(tracker);
         }
         return tracker;
     }
@@ -706,10 +712,7 @@ public class RouteConfiguration {
             }
             // Cancel the timeout timer, marked as expired
             tracker.cancelTimeoutTimer(dataProcessor, true);
-            // Release connection
-            releaseConnectionUsage();
-            // Remove from verifier
-            deregisterFromVerifier(tracker);
+            finalizeTracker(tracker);
         } else {
             if(LOG.isLoggable(Level.FINE)) {
                 LOG.log(Level.FINE, String.format("Tracker %s on route %s is not alive - timeout processing skipped", tracker.getId(), getName()));
@@ -744,8 +747,7 @@ public class RouteConfiguration {
         List<CommandTracker> trackersToClose = new ArrayList<>(activeCommandTrackers);
         for(CommandTracker ct : trackersToClose) {
             ct.closeVerification(this.dataProcessor, time);
-            releaseConnectionUsage();
-            deregisterFromVerifier(ct);
+            finalizeTracker(ct);
         }
     }
 

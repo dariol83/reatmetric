@@ -24,6 +24,9 @@ public class CommandTracker {
     private final long id;
     private TimerTask timeoutTask;
     private String currentlyOpenStage = null;
+    private boolean finalized;
+    private boolean ownsCommandLock;
+    private boolean ownsConnectionUsage;
 
     public CommandTracker(Instant time, IActivityHandler.ActivityInvocation activityInvocation, OutboundMessageMapping mapping, Pair<byte[], Map<String, Object>> encodedCommand, String route) {
         this.time = time;
@@ -36,6 +39,38 @@ public class CommandTracker {
 
     public long getId() {
         return id;
+    }
+
+    synchronized void setOwnsCommandLock(boolean ownsCommandLock) {
+        this.ownsCommandLock = ownsCommandLock;
+    }
+
+    synchronized boolean claimConnectionUsage() {
+        if(finalized) {
+            return false;
+        }
+        this.ownsConnectionUsage = true;
+        return true;
+    }
+
+    synchronized boolean beginFinalization() {
+        if(finalized) {
+            return false;
+        }
+        finalized = true;
+        return true;
+    }
+
+    synchronized boolean takeConnectionUsage() {
+        boolean owned = ownsConnectionUsage;
+        ownsConnectionUsage = false;
+        return owned;
+    }
+
+    synchronized boolean takeCommandLock() {
+        boolean owned = ownsCommandLock;
+        ownsCommandLock = false;
+        return owned;
     }
 
     public void registerTimeoutTask(TimerTask task) {
