@@ -7,6 +7,7 @@ import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpConfiguration;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SetCommandConfiguration;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDevice;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDeviceConfiguration;
+import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpVersionEnum;
 import eu.dariolucia.reatmetric.api.common.SystemStatus;
 import eu.dariolucia.reatmetric.api.model.SystemEntityPath;
 import eu.dariolucia.reatmetric.api.processing.IProcessingModel;
@@ -34,6 +35,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Verifies that invalid startup configurations are rejected before creating live connectors. */
 class SnmpStartupValidationTest {
+    /** Unsupported v3 must be rejected during preflight, before connectors are created. */
+    @Test
+    void unsupportedVersionFailsPreflight() throws Exception {
+        SnmpDevice device = device("device", "TEST");
+        device.setVersion(SnmpVersionEnum.V3);
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                () -> SnmpTransportConnector.validateDevice(device));
+        assertTrue(failure.getMessage().contains("V3"));
+    }
+
     @Test
     void duplicateDeviceNamesFailBeforeConnectorCreation() throws Exception {
         SnmpConfiguration configuration = new SnmpConfiguration();

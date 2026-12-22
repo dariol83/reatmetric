@@ -233,6 +233,9 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 || device.getSetRetries() < 0 || device.getCommunity() == null || device.getVersion() == null) {
             throw new IllegalArgumentException("Invalid timeout, retries, community or version for SNMP device " + device.getName());
         }
+        if (device.getVersion() == eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpVersionEnum.V3) {
+            throw new IllegalArgumentException("SNMP V3 is unsupported for device " + device.getName());
+        }
         if (device.getConnectionString() == null || device.getConnectionString().isBlank()) {
             throw new IllegalArgumentException("Missing endpoint for SNMP device " + device.getName());
         }

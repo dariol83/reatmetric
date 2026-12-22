@@ -10,7 +10,7 @@ in groups: each group can have a different polling period and a different raw da
 
 The driver also supports the setting of SNMP values of type string and integer.
 
-The _snmp_ driver supports version 1 and version 2c. SNMP version 3 is at the moment not supported: the support can be
+The _snmp_ driver supports version 1 and version 2c. SNMP version 3 is rejected during configuration validation: the support can be
 added if there is a request for it.
 
 ==== Configuration
