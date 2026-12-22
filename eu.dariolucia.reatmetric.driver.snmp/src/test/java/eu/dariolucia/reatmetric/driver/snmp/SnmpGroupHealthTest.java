@@ -71,6 +71,9 @@ class SnmpGroupHealthTest {
             TimerTask firstPoll = (TimerTask) build.invoke(connector, first);
             TimerTask secondPoll = (TimerTask) build.invoke(connector, second);
             secondPoll.run();
+            assertEquals(1L, connector.commandDebugInfo().stream()
+                    .filter(info -> info.getElement().equals("test/second") && info.getName().equals("Poll attempts"))
+                    .findFirst().orElseThrow().getMeasure());
             assertEquals(AlarmState.NOT_CHECKED, connector.getLastTransportStatus().getAlarmState());
             firstPoll.run();
             assertEquals(AlarmState.ALARM, connector.getLastTransportStatus().getAlarmState());
@@ -87,11 +90,22 @@ class SnmpGroupHealthTest {
             secondPartial.set(false);
             secondPoll.run();
             assertEquals(AlarmState.NOMINAL, connector.getLastTransportStatus().getAlarmState());
+            assertEquals(3L, metric(connector, "first", "Poll attempts"));
+            assertEquals(2L, metric(connector, "first", "Successful polls"));
+            assertEquals(1L, metric(connector, "first", "Failed polls"));
+            assertEquals(4L, metric(connector, "second", "Poll attempts"));
+            assertEquals(3L, metric(connector, "second", "Successful polls"));
+            assertEquals(1L, metric(connector, "second", "Partial polls"));
             connector.stop();
             assertEquals(AlarmState.NOT_APPLICABLE, connector.getLastTransportStatus().getAlarmState());
         } finally {
             connector.dispose();
         }
+    }
+
+    private Object metric(SnmpTransportConnector connector, String group, String name) {
+        return connector.commandDebugInfo().stream().filter(info -> info.getElement().equals("test/" + group)
+                && info.getName().equals(name)).findFirst().orElseThrow().getMeasure();
     }
 
     private GroupConfiguration group(String name, int id, AtomicBoolean partial) {

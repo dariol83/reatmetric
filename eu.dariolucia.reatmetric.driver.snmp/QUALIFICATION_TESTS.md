@@ -1,5 +1,7 @@
 # Qualification test results
 
+- 2026-12-22, RMSNMP-026 (partial): SnmpGroupHealthTest reproduced the absence of per-group poll counters. Controlled successful, partial and failed acquisitions now reconcile with debug counters; driver and utility JUnit suites passed offline on Java 25. Network byte/bitrate and detailed timing metrics, load profiling and production benchmarks remain outstanding.
+
 - 2026-12-22, RMSNMP-023: SnmpStartupValidationTest reproduced acceptance of a missing setter. Startup now validates the setter descriptor before connector creation; valid and invalid activity type and argument cases are covered by JUnit. No live-agent interoperability was tested.
 
 - 2026-12-22, RMSNMP-020: GroupDescriptorValidationTest reproduced acceptance of non-parameter and incompatible raw-type paths. Tolerant mode excludes them and strict mode rejects them while retaining the prior mapping snapshot. Driver and utility JUnit suites passed offline on Java 25. No live-agent interoperability was tested.

@@ -101,11 +101,15 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private long expiredCommands;
     private int commandHighWater;
     private final Map<GroupConfiguration, GroupHealth> groupHealth = new IdentityHashMap<>();
+    private final Map<GroupConfiguration, PollMetrics> pollMetrics = new IdentityHashMap<>();
     private final Map<GroupConfiguration, Integer> learnedBatchLimits = new IdentityHashMap<>();
     private long groupHealthVersion;
 
     private enum GroupState { UNINITIALIZED, HEALTHY, PARTIAL, FAILED }
     private record GroupHealth(GroupState state, Instant lastAttempt, Instant lastSuccessfulPdu, int validSamples) { }
+    private static final class PollMetrics {
+        long attempts, healthy, partial, failed, invalid, missing, unknown, lastDurationNanos;
+    }
 
     private record ActivityKey(int activityId, IUniqueId occurrenceId) { }
 
@@ -376,7 +380,9 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     }
                     GroupHealth previous = groupHealth.getOrDefault(group, new GroupHealth(GroupState.UNINITIALIZED, null, null, 0));
                     groupHealth.put(group, new GroupHealth(previous.state(), Instant.now(), previous.lastSuccessfulPdu(), previous.validSamples()));
+                    ++pollMetrics.computeIfAbsent(group, ignored -> new PollMetrics()).attempts;
                 }
+                long started = System.nanoTime();
                 try {
                     PDU request = group.preparePollRequest();
                     if (request.size() == 0 && group.hasUnresolvedMappings()) {
@@ -401,6 +407,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 } catch (Exception e) {
                     LOG.log(Level.WARNING, "Request to endpoint " + device.getConnectionString() + " returned an unknown exception for group " + group.getName() + ": " + e.getMessage(), e);
                     reportPollFailure(theConnection, group);
+                } finally {
+                    synchronized (SnmpTransportConnector.this) {
+                        pollMetrics.get(group).lastDurationNanos = System.nanoTime() - started;
+                    }
                 }
             }
         };
@@ -414,6 +424,12 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         Instant generationTime = Instant.now();
         ResponseEvent<?> responseEvent = new ResponseEvent<>(this, null, request, pollResult.response(), null);
         GroupConfiguration.MappingResult result = group.mapResponseWithStatus(device, responseEvent, generationTime);
+        synchronized (this) {
+            PollMetrics metrics = pollMetrics.computeIfAbsent(group, ignored -> new PollMetrics());
+            metrics.invalid += result.invalidCount();
+            metrics.missing += result.missingCount();
+            metrics.unknown += result.unknownCount();
+        }
         injectSamples(result.samples());
         boolean complete = !group.hasUnresolvedMappings() && pollResult.failedRequests() == 0 && result.complete()
                 && (group.getOidEntryList().isEmpty() || !result.samples().isEmpty());
@@ -582,6 +598,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             GroupHealth previous = groupHealth.getOrDefault(group, new GroupHealth(GroupState.UNINITIALIZED, null, null, 0));
             groupHealth.put(group, new GroupHealth(state, previous.lastAttempt(),
                     successfulPdu ? Instant.now() : previous.lastSuccessfulPdu(), samples));
+            PollMetrics metrics = pollMetrics.computeIfAbsent(group, ignored -> new PollMetrics());
+            if (state == GroupState.HEALTHY) ++metrics.healthy;
+            else if (state == GroupState.PARTIAL) ++metrics.partial;
+            else if (state == GroupState.FAILED) ++metrics.failed;
             ++groupHealthVersion;
         }
         for (;;) {
@@ -865,12 +885,25 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             }
         }
         int limit = device.getSetCommandConfiguration() == null ? 0 : device.getSetCommandConfiguration().getMaxPending();
-        return List.of(DebugInformation.of(getName(), "Accepted SETs", commands.size(), limit, null),
+        List<DebugInformation> result = new ArrayList<>(List.of(DebugInformation.of(getName(), "Accepted SETs", commands.size(), limit, null),
                 DebugInformation.of(getName(), "Queued SETs", queued, limit, null),
                 DebugInformation.of(getName(), "SET high water", commandHighWater, limit, null),
                 DebugInformation.of(getName(), "Oldest queued SET age", TimeUnit.NANOSECONDS.toMillis(oldestNanos), null, "ms"),
                 DebugInformation.of(getName(), "Rejected SETs", rejectedCommands, null, null),
-                DebugInformation.of(getName(), "Expired SETs", expiredCommands, null, null));
+                DebugInformation.of(getName(), "Expired SETs", expiredCommands, null, null)));
+        for (var entry : pollMetrics.entrySet()) {
+            String name = getName() + "/" + entry.getKey().getName();
+            PollMetrics metrics = entry.getValue();
+            result.add(DebugInformation.of(name, "Poll attempts", metrics.attempts, null, null));
+            result.add(DebugInformation.of(name, "Successful polls", metrics.healthy, null, null));
+            result.add(DebugInformation.of(name, "Partial polls", metrics.partial, null, null));
+            result.add(DebugInformation.of(name, "Failed polls", metrics.failed, null, null));
+            result.add(DebugInformation.of(name, "Invalid bindings", metrics.invalid, null, null));
+            result.add(DebugInformation.of(name, "Missing bindings", metrics.missing, null, null));
+            result.add(DebugInformation.of(name, "Unexpected bindings", metrics.unknown, null, null));
+            result.add(DebugInformation.of(name, "Last poll duration", TimeUnit.NANOSECONDS.toMillis(metrics.lastDurationNanos), null, "ms"));
+        }
+        return List.copyOf(result);
     }
 
     private synchronized boolean beginCallback(Snmp session) {
