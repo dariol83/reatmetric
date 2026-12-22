@@ -25,3 +25,5 @@
 - 2026-12-22, RMSNMP-012: duplicate device, canonical OID, destination path and resolved ID tests, plus successful and failed mapping reinitialization tests, reproduced the previous overwrites and stale mappings and now pass. All SNMP module JUnit tests passed offline. Route uniqueness across separate drivers is outside this module's visibility.
 
 - 2026-12-22, RMSNMP-013: GroupConfigurationPartialResponseTest reproduced a malformed OID binding aborting the entire poll. Invalid values at each response position now preserve valid siblings; duplicate, missing and unknown counts and partial alarm behavior are covered. All SNMP module JUnit tests passed offline.
+
+- 2026-12-22, RMSNMP-014: SnmpGroupHealthTest reproduced a successful group hiding an unchecked group. It verifies unchecked, failed, empty-sample, recovery and disconnect aggregation with controlled responses; all SNMP module JUnit tests passed offline. Independent stale-deadline detection and optional-group policy remain unqualified and unimplemented.

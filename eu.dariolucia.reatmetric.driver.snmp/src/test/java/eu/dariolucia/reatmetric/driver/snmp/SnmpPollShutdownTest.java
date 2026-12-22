@@ -166,7 +166,7 @@ class SnmpPollShutdownTest {
             pollThread.join(5000);
             assertFalse(pollThread.isAlive());
             assertEquals(0, injections.get());
-            assertEquals(AlarmState.NOMINAL, connector.getLastTransportStatus().getAlarmState());
+            assertEquals(AlarmState.NOT_APPLICABLE, connector.getLastTransportStatus().getAlarmState());
         } finally {
             release.countDown();
             if (pollThread != null) pollThread.join(5000);

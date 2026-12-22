@@ -79,6 +79,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
 
     private final List<TimerTask> pollingTasks = new LinkedList<>();
     private final Map<ActivityKey, CommandTask> commands = new LinkedHashMap<>();
+    private final Map<GroupConfiguration, GroupHealth> groupHealth = new IdentityHashMap<>();
+
+    private enum GroupState { UNINITIALIZED, HEALTHY, PARTIAL, FAILED }
+    private record GroupHealth(GroupState state, Instant lastAttempt, Instant lastSuccessfulPdu, int validSamples) { }
 
     private record ActivityKey(int activityId, IUniqueId occurrenceId) { }
 
@@ -143,6 +147,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         this.target.setTimeout(device.getTimeout());
         this.target.setVersion(device.getVersion().toValue());
         this.deviceTimer = new Timer("SNMP Device " + getName() + " Timer Service", true);
+        resetGroupHealth();
     }
 
     private static Address prepareDevice(SnmpDevice device, IProcessingModel processingModel) {
@@ -201,6 +206,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         }
         updateAlarmState(AlarmState.NOT_APPLICABLE);
         updateConnectionStatus(TransportConnectionStatus.CONNECTING);
+        resetGroupHealth();
         TransportMapping<?> transport = null;
         try {
             transport = createTransport();
@@ -212,6 +218,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 this.deviceTimer.schedule(task, 0, gc.getPollingTime());
             }
             updateConnectionStatus(TransportConnectionStatus.OPEN);
+            updateAlarmState(groupHealth.isEmpty() ? AlarmState.NOT_APPLICABLE : AlarmState.NOT_CHECKED);
         } catch (IOException | RuntimeException e) {
             this.pollingTasks.forEach(TimerTask::cancel);
             this.pollingTasks.clear();
@@ -242,7 +249,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 } catch (RuntimeException e) {
                     LOG.log(Level.SEVERE, "SNMP polling task failed for group " + group.getName(), e);
                     try {
-                        reportPollFailure(scheduledConnection);
+                        reportPollFailure(scheduledConnection, group);
                     } catch (RuntimeException reportFailure) {
                         LOG.log(Level.SEVERE, "Cannot report SNMP polling failure for group " + group.getName(), reportFailure);
                     }
@@ -256,6 +263,8 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     if (theConnection == null || connection != theConnection || closing || disposed) {
                         return;
                     }
+                    GroupHealth previous = groupHealth.getOrDefault(group, new GroupHealth(GroupState.UNINITIALIZED, null, null, 0));
+                    groupHealth.put(group, new GroupHealth(previous.state(), Instant.now(), previous.lastSuccessfulPdu(), previous.validSamples()));
                 }
                 try {
                     PDU request = group.preparePollRequest();
@@ -270,10 +279,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     }
                 } catch (IOException e) {
                     LOG.log(Level.WARNING, "Request to endpoint " + device.getConnectionString() + " returned an exception for group " + group.getName() + ": " + e.getMessage(), e);
-                    reportPollFailure(theConnection);
+                    reportPollFailure(theConnection, group);
                 } catch (Exception e) {
                     LOG.log(Level.WARNING, "Request to endpoint " + device.getConnectionString() + " returned an unknown exception for group " + group.getName() + ": " + e.getMessage(), e);
-                    reportPollFailure(theConnection);
+                    reportPollFailure(theConnection, group);
                 }
             }
         };
@@ -282,7 +291,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private void handlePollResponse(GroupConfiguration group, PDU request, ResponseEvent<?> responseEvent) {
         if (responseEvent == null || responseEvent.getResponse() == null) {
             LOG.warning("Response from endpoint " + device.getConnectionString() + " not received for group " + group.getName());
-            updateAlarmState(AlarmState.ALARM);
+            updateGroupHealth(group, GroupState.FAILED, 0, false);
             return;
         }
         Instant generationTime = Instant.now();
@@ -294,16 +303,37 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             String oid = index > 0 && index <= request.size() ? request.get(index - 1).getOid().toString() : "unknown";
             LOG.warning("SNMP GET failed or returned an invalid response for group " + group.getName()
                     + ": status=" + response.getErrorStatus() + ", index=" + index + ", OID=" + oid);
-            updateAlarmState(AlarmState.ALARM);
+            updateGroupHealth(group, GroupState.FAILED, 0, false);
             return;
         }
         GroupConfiguration.MappingResult result = group.mapResponseWithStatus(device, responseEvent, generationTime);
         injectSamples(result.samples());
-        if (!result.complete()) {
+        boolean complete = result.complete() && (group.getOidEntryList().isEmpty() || !result.samples().isEmpty());
+        if (!complete) {
             LOG.warning("Partial SNMP acquisition for group " + group.getName() + ": invalid=" + result.invalidCount()
                     + ", missing=" + result.missingCount() + ", unknown=" + result.unknownCount());
         }
-        updateAlarmState(result.complete() ? AlarmState.NOMINAL : AlarmState.ALARM);
+        updateGroupHealth(group, complete ? GroupState.HEALTHY : GroupState.PARTIAL, result.samples().size(), true);
+    }
+
+    private synchronized void resetGroupHealth() {
+        groupHealth.clear();
+        for (GroupConfiguration group : device.getDeviceConfiguration().getGroupConfigurationList()) {
+            groupHealth.put(group, new GroupHealth(GroupState.UNINITIALIZED, null, null, 0));
+        }
+    }
+
+    private void updateGroupHealth(GroupConfiguration group, GroupState state, int samples, boolean successfulPdu) {
+        AlarmState aggregate;
+        synchronized (this) {
+            GroupHealth previous = groupHealth.getOrDefault(group, new GroupHealth(GroupState.UNINITIALIZED, null, null, 0));
+            groupHealth.put(group, new GroupHealth(state, previous.lastAttempt(),
+                    successfulPdu ? Instant.now() : previous.lastSuccessfulPdu(), samples));
+            boolean failed = groupHealth.values().stream().anyMatch(h -> h.state() == GroupState.FAILED || h.state() == GroupState.PARTIAL);
+            boolean uninitialized = groupHealth.values().stream().anyMatch(h -> h.state() == GroupState.UNINITIALIZED);
+            aggregate = failed ? AlarmState.ALARM : uninitialized ? AlarmState.NOT_CHECKED : AlarmState.NOMINAL;
+        }
+        updateAlarmState(aggregate);
     }
 
     private void distributeRawData(ResponseEvent<?> responseEvent, Instant generationTime, GroupConfiguration group) {
@@ -410,7 +440,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             }
             failure = reportCancelledCommands(failedInFlight, failure);
             updateConnectionStatus(TransportConnectionStatus.IDLE);
-            updateAlarmState(AlarmState.NOMINAL);
+            synchronized (this) {
+                groupHealth.clear();
+            }
+            updateAlarmState(AlarmState.NOT_APPLICABLE);
         } finally {
             synchronized (this) {
                 closing = false;
@@ -525,10 +558,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         notifyAll();
     }
 
-    private void reportPollFailure(Snmp session) {
+    private void reportPollFailure(Snmp session, GroupConfiguration group) {
         if (beginCallback(session)) {
             try {
-                updateAlarmState(AlarmState.ALARM);
+                updateGroupHealth(group, GroupState.FAILED, 0, false);
             } finally {
                 endCallback();
             }

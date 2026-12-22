@@ -178,3 +178,5 @@ Startup rejects unreadable device files, invalid or missing device names, model 
 Device names must be unique within a driver instance. Within each group, every OID and destination parameter path or resolved ID must be unique; equivalent OID spellings count as duplicates. Configurations that relied on duplicate entries must be consolidated or assigned distinct destinations before startup. Reinitialization replaces the resolved mapping snapshot atomically.
 
 When a GET contains invalid, missing, duplicate or unconfigured bindings, the driver injects the valid mapped values and marks the acquisition partial with an alarm and diagnostic counts. OID mappings require an actual OID value whose last subidentifier fits a signed 32-bit integer.
+
+Every configured polling group contributes to device health. The device remains NOT_CHECKED until all groups have been checked, is ALARM while any group is failed or partial, and becomes NOMINAL when all recover. Disconnect resets acquisition health to NOT_APPLICABLE. Stale deadlines, optional groups and hysteresis are not configurable; a group whose polling stops after a successful result is not independently marked stale.
