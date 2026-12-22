@@ -9,9 +9,6 @@ ReatMetric is a well-documented Java-based software infrastructure for the imple
 ## Documentation
 The system concepts, design, configuration and usage are described in the [documentation](docs/ReatMetric%20System%20Manual.adoc).
 
-As of version 1.1.2, released on 21 August 2024, the development of ReatMetric is considered completed and no further 
-updates will be released.
-
 ## Dependencies
 ReatMetric is based on a very limited set of dependencies:
 - [openJFX](https://openjfx.io): for the graphical user interface of the _ui_ module;
