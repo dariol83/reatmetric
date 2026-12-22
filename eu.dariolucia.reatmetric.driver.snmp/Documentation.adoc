@@ -114,7 +114,7 @@ namespace definition _http://dariolucia.eu/reatmetric/driver/snmp/device_.
 ----
 
 The structure is very simple and self-explanatory: the file specifies groups, with related name, polling time (in milliseconds)
-and attribute (_distribute-pdu_) to specify whether the response PDU must be distributed and stored as raw data item.
+and attribute (_distribute-pdu_) to specify whether the response PDU must be distributed and stored as raw data item. Optional _max-bindings_ (default 32) and _max-pdu-bytes_ (default 1400) bound each encoded GET PDU. Both must be positive, and each individual OID must fit the configured PDU limit. The limit covers the PDU, not the enclosing SNMP message or response.
 Upon establishing of the connection, polling PDUs for each group are constructed and sent with the specified period.
 Returned OID values are mapped to the parameters specified the _path_ attribute, prefixed with the _path_ value specified
 for the device inside the _configuration.xml_ file of the SNMP driver. In this way, the same device configuration file can be
@@ -167,6 +167,8 @@ SETs use zero automatic retries by default, even when GET retries are configured
 Poll ticks use a bounded per-device worker pool (up to two concurrent groups), and repeated ticks are coalesced while a group is queued or running. SET activities use a separate single worker and retain per-device order. Polls and SETs may be in flight concurrently on the SNMP session. Initial poll ticks are not staggered. These worker limits have not been qualified against a production workload.
 
 A full SET queue rejects new activities. A queued SET that exceeds max-queue-age is removed and reported as NOT_SENT; the deadline is checked again immediately before transmission. Existing deployments should configure these limits for their workload because previously accepted SETs had no queue bound or age limit. Driver debug information reports accepted and queued SETs, high water, oldest queue age, rejections and expirations. A blocked processing-model callback can delay a terminal report.
+
+A logical group poll can contain several GET requests. A tooBig response is split into smaller requests with bounded attempts, and the learned binding limit is retained for later polls on the connector. SNMPv1 noSuchName with a valid error index excludes that OID for the current poll and retries the remaining bindings; the OID is probed again on the next scheduled poll. Valid sibling values are injected once and the group stays partial if a binding or batch fails. When raw distribution is enabled, each received physical response, including an error response, is archived separately. Existing large groups may now generate multiple GET requests per polling interval.
 
 ===== Utility for generation of device configuration file and corresponding processing model
 The eu.dariolucia.reatmetric.driver.snmp.util module contains a utility program called BasicComputerDriverGenerator,

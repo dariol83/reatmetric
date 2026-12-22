@@ -118,6 +118,12 @@ class SnmpStartupValidationTest {
         invalid.setConnectionString("unknown:127.0.0.1/161");
         assertThrows(IllegalArgumentException.class, () -> SnmpTransportConnector.validateDevice(invalid));
         invalid.setConnectionString("udp:127.0.0.1/161");
+        invalid.getDeviceConfiguration().getGroupConfigurationList().getFirst().setMaxPduBytes(1);
+        assertThrows(IllegalArgumentException.class, () -> SnmpTransportConnector.validateDevice(invalid));
+        invalid.getDeviceConfiguration().getGroupConfigurationList().getFirst().setMaxPduBytes(1400);
+        invalid.getDeviceConfiguration().getGroupConfigurationList().getFirst().setMaxBindings(0);
+        assertThrows(IllegalArgumentException.class, () -> SnmpTransportConnector.validateDevice(invalid));
+        invalid.getDeviceConfiguration().getGroupConfigurationList().getFirst().setMaxBindings(32);
         invalid.getDeviceConfiguration().getGroupConfigurationList().getFirst().getOidEntryList().getFirst().setOid("not-an-oid");
         assertThrows(IllegalArgumentException.class, () -> SnmpTransportConnector.validateDevice(invalid));
     }

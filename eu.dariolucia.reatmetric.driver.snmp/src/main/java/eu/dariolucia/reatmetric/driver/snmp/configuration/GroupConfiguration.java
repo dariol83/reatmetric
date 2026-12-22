@@ -51,6 +51,12 @@ public class GroupConfiguration {
     @XmlAttribute(name = "distribute-pdu")
     private boolean distributePdu = false;
 
+    @XmlAttribute(name = "max-bindings")
+    private int maxBindings = 32;
+
+    @XmlAttribute(name = "max-pdu-bytes")
+    private int maxPduBytes = 1400;
+
     @XmlElement(name = "entry")
     private List<OidEntry> oidEntryList = new LinkedList<>();
 
@@ -84,6 +90,22 @@ public class GroupConfiguration {
 
     public void setDistributePdu(boolean distributePdu) {
         this.distributePdu = distributePdu;
+    }
+
+    public int getMaxBindings() {
+        return maxBindings;
+    }
+
+    public void setMaxBindings(int maxBindings) {
+        this.maxBindings = maxBindings;
+    }
+
+    public int getMaxPduBytes() {
+        return maxPduBytes;
+    }
+
+    public void setMaxPduBytes(int maxPduBytes) {
+        this.maxPduBytes = maxPduBytes;
     }
 
     @XmlTransient

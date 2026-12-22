@@ -39,6 +39,7 @@ import eu.dariolucia.reatmetric.core.api.IRawDataBroker;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.GroupConfiguration;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.OidEntry;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDevice;
+import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpVersionEnum;
 import org.snmp4j.CommunityTarget;
 import org.snmp4j.PDU;
 import org.snmp4j.Snmp;
@@ -100,6 +101,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private long expiredCommands;
     private int commandHighWater;
     private final Map<GroupConfiguration, GroupHealth> groupHealth = new IdentityHashMap<>();
+    private final Map<GroupConfiguration, Integer> learnedBatchLimits = new IdentityHashMap<>();
     private long groupHealthVersion;
 
     private enum GroupState { UNINITIALIZED, HEALTHY, PARTIAL, FAILED }
@@ -248,6 +250,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         }
         for (GroupConfiguration group : device.getDeviceConfiguration().getGroupConfigurationList()) {
             if (group == null || group.getName() == null || group.getName().isBlank() || group.getPollingTime() <= 0
+                    || group.getMaxBindings() <= 0 || group.getMaxPduBytes() <= 0
                     || group.getOidEntryList() == null || group.getOidEntryList().isEmpty()) {
                 throw new IllegalArgumentException("Invalid polling group in SNMP device " + device.getName());
             }
@@ -255,6 +258,12 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 if (entry == null || entry.getOid() == null || !entry.getOid().matches("\\.?[0-9]+(\\.[0-9]+)+")
                         || !entry.toOid().isValid() || entry.getPath() == null || entry.getPath().isBlank() || entry.getType() == null) {
                     throw new IllegalArgumentException("Invalid OID mapping in SNMP group " + group.getName());
+                }
+                PDU single = new PDU();
+                single.setType(PDU.GET);
+                single.add(new VariableBinding(entry.toOid()));
+                if (maxRequestPduLength(single) > group.getMaxPduBytes()) {
+                    throw new IllegalArgumentException("OID does not fit configured PDU size in SNMP group " + group.getName());
                 }
             }
             group.validateUniqueMappings();
@@ -367,12 +376,15 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 }
                 try {
                     PDU request = group.preparePollRequest();
-                    ResponseEvent<?> responseEvent = sendRequest(theConnection, request, target);
+                    PollResult result = pollBatches(theConnection, group, request);
+                    if (result == null) {
+                        return;
+                    }
                     if (!beginCallback(theConnection)) {
                         return;
                     }
                     try {
-                        handlePollResponse(group, request, responseEvent);
+                        handlePollResult(group, request, result);
                     } finally {
                         endCallback();
                     }
@@ -387,32 +399,167 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         };
     }
 
-    private void handlePollResponse(GroupConfiguration group, PDU request, ResponseEvent<?> responseEvent) {
-        if (responseEvent == null || responseEvent.getResponse() == null) {
-            LOG.warning("Response from endpoint " + device.getConnectionString() + " not received for group " + group.getName());
+    private void handlePollResult(GroupConfiguration group, PDU request, PollResult pollResult) {
+        if (pollResult.successfulResponses() == 0) {
             updateGroupHealth(group, GroupState.FAILED, 0, false);
             return;
         }
         Instant generationTime = Instant.now();
-        distributeRawData(responseEvent, generationTime, group);
-        PDU response = responseEvent.getResponse();
-        if (response.getType() != PDU.RESPONSE || response.getErrorStatus() != PDU.noError
-                || response.getErrorIndex() != 0) {
-            int index = response.getErrorIndex();
-            String oid = index > 0 && index <= request.size() ? request.get(index - 1).getOid().toString() : "unknown";
-            LOG.warning("SNMP GET failed or returned an invalid response for group " + group.getName()
-                    + ": status=" + response.getErrorStatus() + ", index=" + index + ", OID=" + oid);
-            updateGroupHealth(group, GroupState.FAILED, 0, false);
-            return;
-        }
+        ResponseEvent<?> responseEvent = new ResponseEvent<>(this, null, request, pollResult.response(), null);
         GroupConfiguration.MappingResult result = group.mapResponseWithStatus(device, responseEvent, generationTime);
         injectSamples(result.samples());
-        boolean complete = result.complete() && (group.getOidEntryList().isEmpty() || !result.samples().isEmpty());
+        boolean complete = pollResult.failedRequests() == 0 && result.complete()
+                && (group.getOidEntryList().isEmpty() || !result.samples().isEmpty());
         if (!complete) {
             LOG.warning("Partial SNMP acquisition for group " + group.getName() + ": invalid=" + result.invalidCount()
                     + ", missing=" + result.missingCount() + ", unknown=" + result.unknownCount());
         }
         updateGroupHealth(group, complete ? GroupState.HEALTHY : GroupState.PARTIAL, result.samples().size(), true);
+    }
+
+    private record PollResult(PDU response, int successfulResponses, int failedRequests) { }
+
+    private PollResult pollBatches(Snmp session, GroupConfiguration group, PDU request) throws IOException {
+        int bindingLimit;
+        synchronized (this) {
+            bindingLimit = Math.min(group.getMaxBindings(), learnedBatchLimits.getOrDefault(group, group.getMaxBindings()));
+        }
+        Deque<PDU> pending = initialBatches(request, bindingLimit, group.getMaxPduBytes());
+        long attemptLimit = Math.max(1L, 3L * request.size() + pending.size() + 1);
+        long attempts = 0;
+        int successful = 0;
+        int failed = 0;
+        PDU combined = new PDU();
+        combined.setType(PDU.RESPONSE);
+        while (!pending.isEmpty()) {
+            if (!isCurrentSession(session)) {
+                return null;
+            }
+            if (++attempts > attemptLimit) {
+                LOG.warning("SNMP polling retry limit reached for group " + group.getName());
+                ++failed;
+                break;
+            }
+            PDU batch = pending.removeFirst();
+            ResponseEvent<?> event;
+            try {
+                event = sendRequest(session, batch, target);
+            } catch (IOException | RuntimeException e) {
+                LOG.log(Level.WARNING, "SNMP GET failed for group " + group.getName(), e);
+                ++failed;
+                continue;
+            }
+            if (!isCurrentSession(session)) {
+                return null;
+            }
+            if (event == null || event.getResponse() == null) {
+                LOG.warning("SNMP GET timed out for group " + group.getName());
+                ++failed;
+                continue;
+            }
+            if (group.isDistributePdu()) {
+                if (!beginCallback(session)) {
+                    return null;
+                }
+                try {
+                    distributeRawData(event, Instant.now(), group);
+                } finally {
+                    endCallback();
+                }
+            }
+            PDU response = event.getResponse();
+            if (event.getError() != null || response.getType() != PDU.RESPONSE) {
+                ++failed;
+                continue;
+            }
+            if (response.getErrorStatus() == PDU.tooBig && response.getErrorIndex() == 0 && batch.size() > 1) {
+                int middle = batch.size() / 2;
+                pending.addFirst(copyRequest(batch, batch.getVariableBindings().subList(middle, batch.size())));
+                pending.addFirst(copyRequest(batch, batch.getVariableBindings().subList(0, middle)));
+                synchronized (this) {
+                    learnedBatchLimits.merge(group, (batch.size() + 1) / 2, Math::min);
+                }
+                continue;
+            }
+            int index = response.getErrorIndex();
+            if (device.getVersion() == SnmpVersionEnum.V1 && response.getErrorStatus() == PDU.noSuchName
+                    && index > 0 && index <= batch.size()) {
+                LOG.warning("SNMPv1 OID unavailable in group " + group.getName() + ": " + batch.get(index - 1).getOid());
+                ++failed;
+                if (batch.size() > 1) {
+                    PDU remainder = new PDU(batch);
+                    remainder.remove(index - 1);
+                    remainder.setRequestID(new Integer32(0));
+                    pending.addFirst(remainder);
+                }
+                continue;
+            }
+            if (response.getErrorStatus() != PDU.noError || index != 0) {
+                String oid = index > 0 && index <= batch.size() ? batch.get(index - 1).getOid().toString() : "unknown";
+                LOG.warning("SNMP GET failed for group " + group.getName() + ": status=" + response.getErrorStatus()
+                        + ", index=" + index + ", OID=" + oid);
+                ++failed;
+                continue;
+            }
+            Set<OID> expected = new HashSet<>();
+            for (VariableBinding binding : batch.getVariableBindings()) {
+                expected.add(binding.getOid());
+            }
+            for (VariableBinding binding : response.getVariableBindings()) {
+                if (binding == null || !expected.contains(binding.getOid())) {
+                    ++failed;
+                    LOG.warning("Unexpected SNMP response binding in group " + group.getName());
+                } else {
+                    combined.add(binding);
+                }
+            }
+            ++successful;
+        }
+        return new PollResult(combined, successful, failed);
+    }
+
+    private synchronized boolean isCurrentSession(Snmp session) {
+        return !closing && !disposed && connection == session;
+    }
+
+    private static Deque<PDU> initialBatches(PDU request, int maxBindings, int maxPduBytes) {
+        Deque<PDU> batches = new ArrayDeque<>();
+        if (request.size() <= maxBindings && maxRequestPduLength(request) <= maxPduBytes) {
+            batches.add(request);
+            return batches;
+        }
+        PDU batch = copyRequest(request, List.of());
+        for (VariableBinding binding : request.getVariableBindings()) {
+            batch.add(binding);
+            if (batch.size() > maxBindings || maxRequestPduLength(batch) > maxPduBytes) {
+                batch.remove(batch.size() - 1);
+                if (batch.size() == 0) {
+                    throw new IllegalArgumentException("An SNMP GET binding exceeds the configured PDU size");
+                }
+                batches.addLast(batch);
+                batch = copyRequest(request, List.of(binding));
+                if (maxRequestPduLength(batch) > maxPduBytes) {
+                    throw new IllegalArgumentException("An SNMP GET binding exceeds the configured PDU size");
+                }
+            }
+        }
+        if (batch.size() > 0) {
+            batches.addLast(batch);
+        }
+        return batches;
+    }
+
+    private static PDU copyRequest(PDU template, List<? extends VariableBinding> bindings) {
+        PDU copy = new PDU(template);
+        copy.clear();
+        copy.addAll(bindings);
+        return copy;
+    }
+
+    private static int maxRequestPduLength(PDU request) {
+        PDU sized = new PDU(request);
+        sized.setRequestID(new Integer32(Integer.MAX_VALUE));
+        return sized.getBERLength();
     }
 
     private synchronized void resetGroupHealth() {
