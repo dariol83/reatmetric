@@ -39,9 +39,11 @@ class SnmpSetOutcomeTest {
                 <snmp-configuration xmlns="http://dariolucia.eu/reatmetric/driver/snmp" name="test">
                   <device xmlns="" name="default" timeout="5000" connection-string="udp:127.0.0.1/161" path="TEST">
                     <configuration>unused</configuration>
+                    <set-command path="TEST.SET"/>
                   </device>
                   <device xmlns="" name="custom" timeout="5000" set-timeout="1234" set-retries="2" connection-string="udp:127.0.0.1/161" path="TEST">
                     <configuration>unused</configuration>
+                    <set-command path="TEST.SET" max-pending="2" max-queue-age="100"/>
                   </device>
                 </snmp-configuration>
                 """;
@@ -51,6 +53,10 @@ class SnmpSetOutcomeTest {
         assertEquals(5000, config.getSnmpDeviceList().getFirst().getSetTimeout());
         assertEquals(2, config.getSnmpDeviceList().getLast().getSetRetries());
         assertEquals(1234, config.getSnmpDeviceList().getLast().getSetTimeout());
+        assertEquals(128, config.getSnmpDeviceList().getFirst().getSetCommandConfiguration().getMaxPending());
+        assertEquals(60000, config.getSnmpDeviceList().getFirst().getSetCommandConfiguration().getMaxQueueAge());
+        assertEquals(2, config.getSnmpDeviceList().getLast().getSetCommandConfiguration().getMaxPending());
+        assertEquals(100, config.getSnmpDeviceList().getLast().getSetCommandConfiguration().getMaxQueueAge());
     }
 
     @Test

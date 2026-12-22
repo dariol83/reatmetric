@@ -58,8 +58,12 @@ public class SnmpDriver extends AbstractDriver implements IRawDataRenderer {
     private SnmpActivityHandler activityHandler;
 
     @Override
-    public List<DebugInformation> currentDebugInfo() {
-        return Collections.emptyList();
+    public synchronized List<DebugInformation> currentDebugInfo() {
+        List<DebugInformation> result = new ArrayList<>();
+        for (SnmpTransportConnector connector : transportConnectorMap.values()) {
+            result.addAll(connector.commandDebugInfo());
+        }
+        return List.copyOf(result);
     }
 
     @Override

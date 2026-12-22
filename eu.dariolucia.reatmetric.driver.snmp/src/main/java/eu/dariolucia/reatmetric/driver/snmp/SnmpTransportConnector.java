@@ -21,6 +21,7 @@ import eu.dariolucia.reatmetric.api.activity.ActivityOccurrenceReport;
 import eu.dariolucia.reatmetric.api.activity.ActivityOccurrenceState;
 import eu.dariolucia.reatmetric.api.activity.ActivityReportState;
 import eu.dariolucia.reatmetric.api.common.IUniqueId;
+import eu.dariolucia.reatmetric.api.common.DebugInformation;
 import eu.dariolucia.reatmetric.api.common.Pair;
 import eu.dariolucia.reatmetric.api.common.exceptions.ReatmetricException;
 import eu.dariolucia.reatmetric.api.model.AlarmState;
@@ -60,6 +61,8 @@ import java.util.*;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -80,6 +83,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private final Timer deviceTimer;
     private final ThreadPoolExecutor pollWorkers;
     private final ThreadPoolExecutor commandWorker;
+    private final ScheduledThreadPoolExecutor commandDeadlines;
     private final CommunityTarget<Address> target;
     private final Target<Address> setTarget;
     private volatile Snmp connection;
@@ -88,9 +92,13 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private Thread stoppingThread;
     private int activeCallbacks;
     private final ThreadLocal<Integer> callbackDepth = ThreadLocal.withInitial(() -> 0);
+    private final ThreadLocal<CommandTask> activeCommand = new ThreadLocal<>();
 
     private final List<TimerTask> pollingTasks = new LinkedList<>();
     private final Map<ActivityKey, CommandTask> commands = new LinkedHashMap<>();
+    private long rejectedCommands;
+    private long expiredCommands;
+    private int commandHighWater;
     private final Map<GroupConfiguration, GroupHealth> groupHealth = new IdentityHashMap<>();
     private long groupHealthVersion;
 
@@ -103,26 +111,44 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         private final ActivityKey key;
         private final IActivityHandler.ActivityInvocation invocation;
         private final Snmp session;
+        private final long admittedNanos = System.nanoTime();
+        private final long maxQueueNanos;
+        private ScheduledFuture<?> deadline;
         private boolean running;
         private boolean cancelled;
         private boolean releaseReported;
         private RuntimeException dispatchFailure;
+        private String cancellationReason = "NOT_SENT: queued SET cancelled during shutdown";
 
         private CommandTask(ActivityKey key, IActivityHandler.ActivityInvocation invocation, Snmp session) {
             this.key = key;
             this.invocation = invocation;
             this.session = session;
+            this.maxQueueNanos = TimeUnit.MILLISECONDS.toNanos(device.getSetCommandConfiguration().getMaxQueueAge());
         }
 
         @Override
         public void run() {
+            boolean expired;
             synchronized (SnmpTransportConnector.this) {
-                if (cancelled || !beginCallback(session)) {
+                if (cancelled) {
                     return;
                 }
-                running = true;
+                expired = isExpired();
+                if (!expired) {
+                    if (!beginCallback(session)) {
+                        return;
+                    }
+                    running = true;
+                    deadline.cancel(false);
+                }
+            }
+            if (expired) {
+                expireCommand(this);
+                return;
             }
             try {
+                activeCommand.set(this);
                 dispatchActivity(invocation, session);
             } catch (RuntimeException e) {
                 LOG.log(Level.SEVERE, "SNMP activity task failed for " + invocation.getPath(), e);
@@ -131,6 +157,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     running = false;
                 }
             } finally {
+                activeCommand.remove();
                 synchronized (SnmpTransportConnector.this) {
                     if (dispatchFailure == null) {
                         commands.remove(key, this);
@@ -138,6 +165,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 }
                 endCallback();
             }
+        }
+
+        private boolean isExpired() {
+            return System.nanoTime() - admittedNanos >= maxQueueNanos;
         }
     }
 
@@ -166,8 +197,12 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         int pollThreads = Math.min(2, groupCount);
         this.pollWorkers = new ThreadPoolExecutor(pollThreads, pollThreads, 0, TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<>(groupCount), workerFactory("SNMP Device " + device.getName() + " Poll"));
+        int commandCapacity = device.getSetCommandConfiguration() == null ? 1 : device.getSetCommandConfiguration().getMaxPending();
         this.commandWorker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
-                new LinkedBlockingQueue<>(), workerFactory("SNMP Device " + device.getName() + " SET"));
+                new LinkedBlockingQueue<>(commandCapacity), workerFactory("SNMP Device " + device.getName() + " SET"));
+        this.commandDeadlines = new ScheduledThreadPoolExecutor(1, workerFactory("SNMP Device " + device.getName() + " SET deadline"));
+        this.commandDeadlines.setRemoveOnCancelPolicy(true);
+        this.commandDeadlines.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         this.deviceTimer = new Timer("SNMP Device " + getName() + " Timer Service", true);
         resetGroupHealth();
     }
@@ -207,8 +242,9 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             throw new IllegalArgumentException("Missing device configuration for SNMP device " + device.getName());
         }
         if (device.getSetCommandConfiguration() != null && (device.getSetCommandConfiguration().getPath() == null
-                || device.getSetCommandConfiguration().getPath().isBlank())) {
-            throw new IllegalArgumentException("Missing SET activity path for SNMP device " + device.getName());
+                || device.getSetCommandConfiguration().getPath().isBlank() || device.getSetCommandConfiguration().getMaxPending() <= 0
+                || device.getSetCommandConfiguration().getMaxQueueAge() <= 0)) {
+            throw new IllegalArgumentException("Invalid SET activity path or queue limits for SNMP device " + device.getName());
         }
         for (GroupConfiguration group : device.getDeviceConfiguration().getGroupConfigurationList()) {
             if (group == null || group.getName() == null || group.getName().isBlank() || group.getPollingTime() <= 0
@@ -442,6 +478,17 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         return theConnection.send(request, requestTarget.duplicate());
     }
 
+    private ResponseEvent<?> sendSetRequest(Snmp theConnection, PDU request) throws IOException, CommandExpiredException {
+        Target<Address> requestTarget = setTarget.duplicate();
+        CommandTask command = activeCommand.get();
+        if (command != null && command.isExpired()) {
+            throw new CommandExpiredException();
+        }
+        return theConnection.send(request, requestTarget);
+    }
+
+    private static final class CommandExpiredException extends Exception { }
+
     @Override
     protected void doDisconnect() {
         stopSession(false);
@@ -470,12 +517,15 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 deviceTimer.cancel();
                 pollWorkers.shutdown();
                 commandWorker.shutdown();
+                commandDeadlines.shutdown();
             }
             oldConnection = connection;
             for (CommandTask command : commands.values()) {
                 if (!command.running) {
                     command.cancelled = true;
                     command.cancel();
+                    if (command.deadline != null) command.deadline.cancel(false);
+                    commandWorker.remove(command);
                     cancelledCommands.add(command);
                 }
             }
@@ -509,7 +559,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     waitForLifecycleChange();
                 }
                 for (CommandTask command : commands.values()) {
-                    if (command.dispatchFailure != null && !cancelledCommands.contains(command)) {
+                    if (!command.running && !cancelledCommands.contains(command)) {
                         failedInFlight.add(command);
                     }
                 }
@@ -563,7 +613,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         }
         reportActivityState(command.key.activityId(), command.key.occurrenceId(), Instant.now(),
                 ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME,
-                ActivityReportState.FATAL, ActivityOccurrenceState.RELEASE, "NOT_SENT: queued SET cancelled during shutdown");
+                ActivityReportState.FATAL, ActivityOccurrenceState.RELEASE, command.cancellationReason);
         synchronized (this) {
             commands.remove(command.key, command);
         }
@@ -601,6 +651,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     "but the device configuration set command is specified as " + device.getSetCommandConfiguration().getPath() + ": activity occurrence cannot be " +
                     "processed by this connector");
         }
+        if (commands.size() >= device.getSetCommandConfiguration().getMaxPending()) {
+            ++rejectedCommands;
+            throw new ActivityHandlingException("SNMP SET queue is full for " + getName());
+        }
         ActivityKey key = new ActivityKey(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId());
         if (commands.containsKey(key)) {
             throw new ActivityHandlingException("Activity occurrence is already queued or executing on " + getName());
@@ -608,11 +662,61 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         CommandTask task = new CommandTask(key, activityInvocation, connection);
         commands.put(key, task);
         try {
+            task.deadline = commandDeadlines.schedule(() -> expireCommand(task),
+                    device.getSetCommandConfiguration().getMaxQueueAge(), TimeUnit.MILLISECONDS);
             this.commandWorker.execute(task);
+            commandHighWater = Math.max(commandHighWater, commands.size());
         } catch (RejectedExecutionException e) {
             commands.remove(key);
+            if (task.deadline != null) task.deadline.cancel(false);
+            ++rejectedCommands;
             throw new ActivityHandlingException("SNMP scheduler is not accepting activities for " + getName(), e);
         }
+    }
+
+    private void expireCommand(CommandTask command) {
+        synchronized (this) {
+            if (command.running || command.cancelled || commands.get(command.key) != command || !command.isExpired()
+                    || !beginCallback(command.session)) {
+                return;
+            }
+            command.running = true;
+            command.cancelled = true;
+            command.cancellationReason = "NOT_SENT: queued SET expired before transmission";
+            command.cancel();
+            if (command.deadline != null) command.deadline.cancel(false);
+            commandWorker.remove(command);
+            ++expiredCommands;
+        }
+        try {
+            reportCancelledCommand(command);
+        } catch (RuntimeException e) {
+            LOG.log(Level.SEVERE, "Cannot report expired SNMP activity " + command.key, e);
+        } finally {
+            synchronized (this) {
+                command.running = false;
+            }
+            endCallback();
+        }
+    }
+
+    synchronized List<DebugInformation> commandDebugInfo() {
+        long now = System.nanoTime();
+        long oldestNanos = 0;
+        int queued = 0;
+        for (CommandTask command : commands.values()) {
+            if (!command.running && !command.cancelled) {
+                ++queued;
+                oldestNanos = Math.max(oldestNanos, now - command.admittedNanos);
+            }
+        }
+        int limit = device.getSetCommandConfiguration() == null ? 0 : device.getSetCommandConfiguration().getMaxPending();
+        return List.of(DebugInformation.of(getName(), "Accepted SETs", commands.size(), limit, null),
+                DebugInformation.of(getName(), "Queued SETs", queued, limit, null),
+                DebugInformation.of(getName(), "SET high water", commandHighWater, limit, null),
+                DebugInformation.of(getName(), "Oldest queued SET age", TimeUnit.NANOSECONDS.toMillis(oldestNanos), null, "ms"),
+                DebugInformation.of(getName(), "Rejected SETs", rejectedCommands, null, null),
+                DebugInformation.of(getName(), "Expired SETs", expiredCommands, null, null));
     }
 
     private synchronized boolean beginCallback(Snmp session) {
@@ -697,7 +801,15 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 ActivityOccurrenceState.EXECUTION);
         ResponseEvent<?> responseEvent;
         try {
-            responseEvent = sendRequest(theConnection, request, setTarget);
+            responseEvent = sendSetRequest(theConnection, request);
+        } catch (CommandExpiredException e) {
+            synchronized (this) {
+                ++expiredCommands;
+            }
+            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+                    ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.FATAL,
+                    ActivityOccurrenceState.EXECUTION, "NOT_SENT: SET expired before transmission");
+            return;
         } catch (IOException | RuntimeException e) {
             LOG.log(Level.SEVERE, "SNMP SET transport failed for activity " + activityInvocation.getPath(), e);
             reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,

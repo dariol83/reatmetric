@@ -27,11 +27,33 @@ public class SetCommandConfiguration {
     @XmlAttribute(name = "path", required = true)
     private String path;
 
+    @XmlAttribute(name = "max-pending")
+    private int maxPending = 128;
+
+    @XmlAttribute(name = "max-queue-age")
+    private long maxQueueAge = 60000;
+
     public String getPath() {
         return path;
     }
 
     public void setPath(String path) {
         this.path = path;
+    }
+
+    public int getMaxPending() {
+        return maxPending;
+    }
+
+    public void setMaxPending(int maxPending) {
+        this.maxPending = maxPending;
+    }
+
+    public long getMaxQueueAge() {
+        return maxQueueAge;
+    }
+
+    public void setMaxQueueAge(long maxQueueAge) {
+        this.maxQueueAge = maxQueueAge;
     }
 }

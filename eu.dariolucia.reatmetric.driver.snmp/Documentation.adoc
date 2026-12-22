@@ -75,7 +75,7 @@ The *<device>* element has the following two sub-elements:
 
 * *<configuration>*: absolute path to the device configuration file.
 * *<set-command>*: the absolute location in the processing model of the activity that can be used to set OID values for
-this device. Each device must have its own setter specified in the processing model.
+this device. Each device must have its own setter specified in the processing model. The optional max-pending attribute limits accepted SET occurrences, including in-flight and unresolved ones (default 128). The optional max-queue-age attribute sets the maximum admission-to-transmission age in milliseconds (default 60000). Both values must be positive.
 
 Each *<device>* element will cause the creation of a specific _connector_ that can be used to enable or disable the SNMP
 connection to the linked device.
@@ -164,7 +164,9 @@ INTEGER and LONG mappings accept signed Integer32, Counter32, Gauge32, TimeTicks
 
 SETs use zero automatic retries by default, even when GET retries are configured. Existing deployments that require repeatable SETs can opt in using set-retries after confirming all affected operations are safe to repeat. Terminal reports use result text beginning with NOT_SENT for a request rejected before transmission, REJECTED for an explicit agent rejection, or UNKNOWN when the remote outcome cannot be established, including transport loss and commit/undo failure. FATAL ends occurrence tracking and does not prove that the remote operation did not happen. Verify device state before retrying an UNKNOWN operation. Automatic readback is not provided.
 
-Poll ticks use a bounded per-device worker pool (up to two concurrent groups), and repeated ticks are coalesced while a group is queued or running. SET activities use a separate single worker and retain per-device order. Polls and SETs may be in flight concurrently on the SNMP session. Initial poll ticks are not staggered. These worker limits have not been qualified against a production workload; accepted SET queue limits are addressed separately.
+Poll ticks use a bounded per-device worker pool (up to two concurrent groups), and repeated ticks are coalesced while a group is queued or running. SET activities use a separate single worker and retain per-device order. Polls and SETs may be in flight concurrently on the SNMP session. Initial poll ticks are not staggered. These worker limits have not been qualified against a production workload.
+
+A full SET queue rejects new activities. A queued SET that exceeds max-queue-age is removed and reported as NOT_SENT; the deadline is checked again immediately before transmission. Existing deployments should configure these limits for their workload because previously accepted SETs had no queue bound or age limit. Driver debug information reports accepted and queued SETs, high water, oldest queue age, rejections and expirations. A blocked processing-model callback can delay a terminal report.
 
 ===== Utility for generation of device configuration file and corresponding processing model
 The eu.dariolucia.reatmetric.driver.snmp.util module contains a utility program called BasicComputerDriverGenerator,
