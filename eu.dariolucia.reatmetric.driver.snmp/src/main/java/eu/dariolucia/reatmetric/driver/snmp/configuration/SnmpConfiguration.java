@@ -17,7 +17,6 @@
 
 package eu.dariolucia.reatmetric.driver.snmp.configuration;
 
-import eu.dariolucia.reatmetric.api.common.exceptions.ReatmetricException;
 import jakarta.xml.bind.JAXBContext;
 import jakarta.xml.bind.JAXBException;
 import jakarta.xml.bind.Unmarshaller;
@@ -44,12 +43,15 @@ public class SnmpConfiguration {
             Unmarshaller u = jc.createUnmarshaller();
             SnmpConfiguration sc = (SnmpConfiguration) u.unmarshal(is);
             for (SnmpDevice d : sc.getSnmpDeviceList()) {
+                if (d.getConfiguration() == null || d.getConfiguration().isBlank()) {
+                    throw new IOException("Missing configuration file for SNMP device " + d.getName());
+                }
                 d.setConfiguration(d.getConfiguration().replace(HOME_VAR, HOME_DIR));
                 d.setConfiguration(d.getConfiguration().replace(PREFIX_VAR, PREFIX_DIR));
             }
             sc.initialise();
             return sc;
-        } catch (JAXBException | ReatmetricException e) {
+        } catch (JAXBException e) {
             throw new IOException(e);
         }
     }
@@ -76,7 +78,9 @@ public class SnmpConfiguration {
         this.snmpDeviceList = snmpDeviceList;
     }
 
-    private void initialise() throws ReatmetricException {
-        this.snmpDeviceList.forEach(d -> d.initialise());
+    private void initialise() throws IOException {
+        for (SnmpDevice device : snmpDeviceList) {
+            device.initialise();
+        }
     }
 }

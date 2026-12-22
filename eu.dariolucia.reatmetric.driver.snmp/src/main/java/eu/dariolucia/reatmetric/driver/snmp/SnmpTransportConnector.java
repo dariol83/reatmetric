@@ -36,6 +36,7 @@ import eu.dariolucia.reatmetric.api.transport.TransportConnectionStatus;
 import eu.dariolucia.reatmetric.api.transport.exceptions.TransportException;
 import eu.dariolucia.reatmetric.core.api.IRawDataBroker;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.GroupConfiguration;
+import eu.dariolucia.reatmetric.driver.snmp.configuration.OidEntry;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDevice;
 import org.snmp4j.CommunityTarget;
 import org.snmp4j.PDU;
@@ -124,25 +125,67 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     }
 
     protected SnmpTransportConnector(String driverName, SnmpDevice device, IRawDataBroker rawDataBroker, IProcessingModel processingModel) {
+        this(driverName, device, rawDataBroker, processingModel, prepareDevice(device, processingModel));
+    }
+
+    private SnmpTransportConnector(String driverName, SnmpDevice device, IRawDataBroker rawDataBroker,
+                                   IProcessingModel processingModel, Address targetAddress) {
         super(device.getName(), "");
         this.driverName = driverName;
         this.device = device;
         this.rawDataBroker = rawDataBroker;
         this.processingModel = processingModel;
-        // Initialise
-        this.device.getDeviceConfiguration().initialise(device.getPath(), this.processingModel);
         // Build the target
         this.target = new CommunityTarget<>();
-        Address targetAddress = GenericAddress.parse(device.getConnectionString());
-        if (!(targetAddress instanceof UdpAddress) && !(targetAddress instanceof TcpAddress)) {
-            throw new IllegalArgumentException("Unsupported or invalid SNMP endpoint: " + device.getConnectionString());
-        }
         this.target.setCommunity(new OctetString(device.getCommunity()));
         this.target.setAddress(targetAddress);
         this.target.setRetries(device.getRetries());
         this.target.setTimeout(device.getTimeout());
         this.target.setVersion(device.getVersion().toValue());
         this.deviceTimer = new Timer("SNMP Device " + getName() + " Timer Service", true);
+    }
+
+    private static Address prepareDevice(SnmpDevice device, IProcessingModel processingModel) {
+        Address address = validateDevice(device);
+        device.getDeviceConfiguration().initialise(device.getPath(), processingModel);
+        return address;
+    }
+
+    static Address validateDevice(SnmpDevice device) {
+        if (device == null || device.getName() == null || device.getName().isBlank()
+                || device.getPath() == null || device.getPath().isBlank()) {
+            throw new IllegalArgumentException("SNMP device name and model path are required");
+        }
+        if (device.getTimeout() <= 0 || device.getRetries() < 0 || device.getCommunity() == null || device.getVersion() == null) {
+            throw new IllegalArgumentException("Invalid timeout, retries, community or version for SNMP device " + device.getName());
+        }
+        if (device.getConnectionString() == null || device.getConnectionString().isBlank()) {
+            throw new IllegalArgumentException("Missing endpoint for SNMP device " + device.getName());
+        }
+        Address address = GenericAddress.parse(device.getConnectionString());
+        if ((!(address instanceof UdpAddress) && !(address instanceof TcpAddress)) || !address.isValid()) {
+            throw new IllegalArgumentException("Unsupported or invalid SNMP endpoint: " + device.getConnectionString());
+        }
+        if (device.getDeviceConfiguration() == null || device.getDeviceConfiguration().getGroupConfigurationList() == null) {
+            throw new IllegalArgumentException("Missing device configuration for SNMP device " + device.getName());
+        }
+        if (device.getSetCommandConfiguration() != null && (device.getSetCommandConfiguration().getPath() == null
+                || device.getSetCommandConfiguration().getPath().isBlank())) {
+            throw new IllegalArgumentException("Missing SET activity path for SNMP device " + device.getName());
+        }
+        for (GroupConfiguration group : device.getDeviceConfiguration().getGroupConfigurationList()) {
+            if (group == null || group.getName() == null || group.getName().isBlank() || group.getPollingTime() <= 0
+                    || group.getOidEntryList() == null || group.getOidEntryList().isEmpty()) {
+                throw new IllegalArgumentException("Invalid polling group in SNMP device " + device.getName());
+            }
+            for (OidEntry entry : group.getOidEntryList()) {
+                if (entry == null || entry.getOid() == null || !entry.getOid().matches("\\.?[0-9]+(\\.[0-9]+)+")
+                        || !entry.toOid().isValid() || entry.getPath() == null || entry.getPath().isBlank() || entry.getType() == null) {
+                    throw new IllegalArgumentException("Invalid OID mapping in SNMP group " + group.getName());
+                }
+            }
+        }
+        return address;
     }
 
     @Override
@@ -157,31 +200,34 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         }
         updateAlarmState(AlarmState.NOT_APPLICABLE);
         updateConnectionStatus(TransportConnectionStatus.CONNECTING);
+        TransportMapping<?> transport = null;
         try {
-            TransportMapping<?> transport = createTransport();
+            transport = createTransport();
             this.connection = new Snmp(transport);
-            // Do not forget this line!
             transport.listen();
-            // Check
-            updateConnectionStatus(TransportConnectionStatus.OPEN);
-            // Now activate the periodic pollings
             for(GroupConfiguration gc : device.getDeviceConfiguration().getGroupConfigurationList()) {
                 TimerTask task = buildTimerTask(gc);
-                // Remember timer tasks, so that disconnect can stop these tasks
                 this.pollingTasks.add(task);
                 this.deviceTimer.schedule(task, 0, gc.getPollingTime());
             }
-        } catch (IOException e) {
-            updateConnectionStatus(TransportConnectionStatus.ERROR);
-            updateAlarmState(AlarmState.ERROR);
-            if(this.connection != null) {
-                try {
+            updateConnectionStatus(TransportConnectionStatus.OPEN);
+        } catch (IOException | RuntimeException e) {
+            this.pollingTasks.forEach(TimerTask::cancel);
+            this.pollingTasks.clear();
+            this.deviceTimer.purge();
+            try {
+                if (this.connection != null) {
                     this.connection.close();
-                } catch (IOException ex) {
-                    // Ignore
+                } else if (transport != null) {
+                    transport.close();
                 }
+            } catch (IOException | RuntimeException closeFailure) {
+                e.addSuppressed(closeFailure);
             }
             this.connection = null;
+            LOG.log(Level.WARNING, "Cannot start SNMP session for " + getName(), e);
+            updateConnectionStatus(TransportConnectionStatus.ERROR);
+            updateAlarmState(AlarmState.ERROR);
         }
     }
 
@@ -569,7 +615,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         }
     }
 
-    private TransportMapping<?> createTransport() throws IOException {
+    TransportMapping<?> createTransport() throws IOException {
         return target.getAddress() instanceof TcpAddress ? new DefaultTcpTransportMapping() : new DefaultUdpTransportMapping();
     }
 
@@ -594,7 +640,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         try {
             PDU pdu = new PDU();
             Object oidArgument = activityInvocation.getArguments().get("OID");
-            if (!(oidArgument instanceof String oid) || !oid.matches("[0-9]+(\\.[0-9]+)+")) {
+            if (!(oidArgument instanceof String oid) || !oid.matches("\\.?[0-9]+(\\.[0-9]+)+")) {
                 throw new IllegalArgumentException("OID must be a dotted numeric OID");
             }
             OID theOid = new OID(oid);

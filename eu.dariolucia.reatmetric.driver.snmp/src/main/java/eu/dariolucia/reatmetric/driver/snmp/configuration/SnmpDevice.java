@@ -21,13 +21,9 @@ import jakarta.xml.bind.annotation.*;
 
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 @XmlAccessorType(XmlAccessType.FIELD)
 public class SnmpDevice {
-
-    private static final Logger LOG = Logger.getLogger(SnmpDevice.class.getName());
 
     @XmlAttribute(name = "name", required = true)
     private String name;
@@ -131,11 +127,11 @@ public class SnmpDevice {
     @XmlTransient
     private SnmpDeviceConfiguration deviceConfiguration = null;
 
-    public void initialise() {
-        try {
-            this.deviceConfiguration = SnmpDeviceConfiguration.load(new FileInputStream(getConfiguration()));
+    public void initialise() throws IOException {
+        try (FileInputStream input = new FileInputStream(getConfiguration())) {
+            this.deviceConfiguration = SnmpDeviceConfiguration.load(input);
         } catch (IOException e) {
-            LOG.log(Level.SEVERE, "Cannot initialise device configuration file " + getConfiguration() + ": " + e.getMessage(), e);
+            throw new IOException("Cannot initialise SNMP device " + getName() + " from " + getConfiguration(), e);
         }
     }
 

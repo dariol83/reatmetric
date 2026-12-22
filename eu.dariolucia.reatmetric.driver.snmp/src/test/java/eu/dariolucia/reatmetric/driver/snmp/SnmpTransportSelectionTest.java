@@ -23,6 +23,7 @@ class SnmpTransportSelectionTest {
     private void assertMapping(String address, Class<? extends TransportMapping<?>> expected) throws Exception {
         SnmpDevice device = new SnmpDevice();
         device.setName("test");
+        device.setPath("TEST");
         device.setConnectionString(address);
         Field configuration = SnmpDevice.class.getDeclaredField("deviceConfiguration");
         configuration.setAccessible(true);

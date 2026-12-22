@@ -21,6 +21,7 @@ class SnmpSetEncodingTest {
     void acceptsOnlyExactlyRepresentableInteger32Values() throws Exception {
         SnmpDevice device = new SnmpDevice();
         device.setName("test");
+        device.setPath("TEST");
         device.setConnectionString("udp:127.0.0.1/161");
         Field configuration = SnmpDevice.class.getDeclaredField("deviceConfiguration");
         configuration.setAccessible(true);
@@ -33,6 +34,7 @@ class SnmpSetEncodingTest {
             for (Object value : new Object[]{Integer.MIN_VALUE, Integer.MAX_VALUE, "text"}) {
                 assertNotNull(encode.invoke(connector, invocation(Map.of("OID", "1.3.6.1.2.1.1.1.0", "Value", value))));
             }
+            assertNotNull(encode.invoke(connector, invocation(Map.of("OID", ".1.3.6.1.2.1.1.1.0", "Value", 1))));
             for (Object value : new Object[]{2147483648L, -2147483649L, 4294967297L, 1.75, Double.NaN, Double.POSITIVE_INFINITY}) {
                 assertNull(encode.invoke(connector, invocation(Map.of("OID", "1.3.6.1.2.1.1.1.0", "Value", value))), value.toString());
             }

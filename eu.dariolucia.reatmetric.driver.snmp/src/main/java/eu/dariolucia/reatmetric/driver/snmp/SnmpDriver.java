@@ -101,13 +101,22 @@ public class SnmpDriver extends AbstractDriver implements IRawDataRenderer {
     }
 
     @Override
-    protected SystemStatus startProcessing() {
-        // Create the transport connectors
-        createTransportConnectors();
-        // Create the activity handler
-        createActivityHandler();
-        // Done
-        return SystemStatus.NOMINAL;
+    protected SystemStatus startProcessing() throws DriverException {
+        try {
+            for (SnmpDevice device : configuration.getSnmpDeviceList()) {
+                SnmpTransportConnector.validateDevice(device);
+            }
+            createTransportConnectors();
+            createActivityHandler();
+            return SystemStatus.NOMINAL;
+        } catch (RuntimeException e) {
+            try {
+                dispose();
+            } catch (DriverException cleanupFailure) {
+                e.addSuppressed(cleanupFailure);
+            }
+            throw new DriverException("Cannot initialise SNMP driver", e);
+        }
     }
 
     private void createActivityHandler() {
