@@ -7,7 +7,6 @@ import eu.dariolucia.reatmetric.api.model.SystemEntityPath;
 import eu.dariolucia.reatmetric.api.processing.IActivityHandler;
 import eu.dariolucia.reatmetric.api.processing.IProcessingModel;
 import eu.dariolucia.reatmetric.api.processing.input.ActivityProgress;
-import eu.dariolucia.reatmetric.api.processing.input.ParameterSample;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.GroupConfiguration;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDevice;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDeviceConfiguration;
@@ -201,10 +200,10 @@ class SnmpPollShutdownTest {
         configuration.set(device, new SnmpDeviceConfiguration());
         CountDownLatch mapping = new CountDownLatch(1), release = new CountDownLatch(1), stopped = new CountDownLatch(1);
         GroupConfiguration group = new GroupConfiguration() {
-            @Override public List<ParameterSample> mapResponse(SnmpDevice d, ResponseEvent<?> response, Instant time) {
+            @Override public MappingResult mapResponseWithStatus(SnmpDevice d, ResponseEvent<?> response, Instant time) {
                 mapping.countDown();
                 try { release.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-                return List.of();
+                return new MappingResult(List.of(), 0, 0, 0);
             }
         };
         group.setName("group");

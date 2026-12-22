@@ -111,8 +111,10 @@ public class OidEntry {
     }
 
     private Object extractOidLastValue(Variable variable) {
-        String typeString = variable.toString();
-        return Integer.parseInt(typeString.substring(typeString.lastIndexOf('.') + 1));
+        if (!(variable instanceof OID oid) || oid.size() == 0 || oid.lastUnsigned() > Integer.MAX_VALUE) {
+            return null;
+        }
+        return (int) oid.lastUnsigned();
     }
 
     private Object extractReal(Variable variable) {

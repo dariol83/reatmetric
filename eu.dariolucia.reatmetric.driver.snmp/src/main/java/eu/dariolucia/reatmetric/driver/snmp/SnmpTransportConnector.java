@@ -297,9 +297,13 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             updateAlarmState(AlarmState.ALARM);
             return;
         }
-        List<ParameterSample> parameterSamples = group.mapResponse(device, responseEvent, generationTime);
-        injectSamples(parameterSamples);
-        updateAlarmState(AlarmState.NOMINAL);
+        GroupConfiguration.MappingResult result = group.mapResponseWithStatus(device, responseEvent, generationTime);
+        injectSamples(result.samples());
+        if (!result.complete()) {
+            LOG.warning("Partial SNMP acquisition for group " + group.getName() + ": invalid=" + result.invalidCount()
+                    + ", missing=" + result.missingCount() + ", unknown=" + result.unknownCount());
+        }
+        updateAlarmState(result.complete() ? AlarmState.NOMINAL : AlarmState.ALARM);
     }
 
     private void distributeRawData(ResponseEvent<?> responseEvent, Instant generationTime, GroupConfiguration group) {

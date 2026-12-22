@@ -91,6 +91,17 @@ public class GroupConfiguration {
 
     private record ResolvedMapping(OidEntry entry, int externalId) { }
 
+    /** Samples and acquisition diagnostics for one response. */
+    public record MappingResult(List<ParameterSample> samples, int invalidCount, int missingCount, int unknownCount) {
+        public MappingResult {
+            samples = List.copyOf(samples);
+        }
+
+        public boolean complete() {
+            return invalidCount == 0 && missingCount == 0 && unknownCount == 0;
+        }
+    }
+
     /** Rejects ambiguous OIDs and destination paths within this polling group. */
     public void validateUniqueMappings() {
         Set<OID> oids = new HashSet<>();
@@ -140,28 +151,50 @@ public class GroupConfiguration {
     }
 
     public List<ParameterSample> mapResponse(SnmpDevice device, ResponseEvent<?> responseEvent, Instant generationTime) {
+        return new LinkedList<>(mapResponseWithStatus(device, responseEvent, generationTime).samples());
+    }
+
+    /** Maps valid bindings and counts missing, invalid and unexpected bindings. */
+    public MappingResult mapResponseWithStatus(SnmpDevice device, ResponseEvent<?> responseEvent, Instant generationTime) {
         List<ParameterSample> toReturn = new LinkedList<>();
         String route = device.getName();
         Map<OID, ResolvedMapping> mappings = oid2parameterMap;
+        Set<OID> seen = new HashSet<>();
+        int invalid = 0;
+        int unknown = 0;
         for(VariableBinding vb : responseEvent.getResponse().getAll()) {
+            if (vb == null || vb.getOid() == null) {
+                ++unknown;
+                continue;
+            }
             OID theOid = vb.getOid();
             ResolvedMapping mapping = mappings.get(theOid);
             if(mapping != null) {
-                Object value = mapping.entry().extractValue(vb.getVariable());
-                if(value != null) {
-                    ParameterSample sample = ParameterSample.of(mapping.externalId(), generationTime, generationTime, null, value, route, null);
-                    toReturn.add(sample);
-                } else {
-                    if(LOG.isLoggable(Level.WARNING)) {
-                        LOG.log(Level.WARNING, String.format("OID %s value is null, actual value was %s", theOid, vb.getVariable().toString()));
+                if (!seen.add(theOid)) {
+                    ++invalid;
+                    LOG.warning("Duplicate response binding for OID " + theOid);
+                    continue;
+                }
+                try {
+                    Object value = mapping.entry().extractValue(vb.getVariable());
+                    if(value != null) {
+                        ParameterSample sample = ParameterSample.of(mapping.externalId(), generationTime, generationTime, null, value, route, null);
+                        toReturn.add(sample);
+                    } else {
+                        ++invalid;
+                        LOG.warning("Cannot map value for OID " + theOid);
                     }
+                } catch (RuntimeException e) {
+                    ++invalid;
+                    LOG.log(Level.WARNING, "Cannot map value for OID " + theOid, e);
                 }
             } else {
+                ++unknown;
                 if(LOG.isLoggable(Level.WARNING)) {
                     LOG.log(Level.WARNING, String.format("OID %s not known, ignoring...", theOid));
                 }
             }
         }
-        return toReturn;
+        return new MappingResult(toReturn, invalid, mappings.size() - seen.size(), unknown);
     }
 }

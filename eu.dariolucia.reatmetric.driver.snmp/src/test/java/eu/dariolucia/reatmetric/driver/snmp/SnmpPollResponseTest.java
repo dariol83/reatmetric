@@ -1,7 +1,7 @@
 package eu.dariolucia.reatmetric.driver.snmp;
 
 import eu.dariolucia.reatmetric.api.processing.IProcessingModel;
-import eu.dariolucia.reatmetric.api.processing.input.ParameterSample;
+import eu.dariolucia.reatmetric.api.model.AlarmState;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.GroupConfiguration;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDevice;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDeviceConfiguration;
@@ -40,11 +40,12 @@ class SnmpPollResponseTest {
         configuration.setAccessible(true);
         configuration.set(device, new SnmpDeviceConfiguration());
         AtomicInteger mapped = new AtomicInteger();
+        AtomicInteger invalid = new AtomicInteger();
         GroupConfiguration group = new GroupConfiguration() {
             @Override
-            public List<ParameterSample> mapResponse(SnmpDevice d, ResponseEvent<?> response, Instant time) {
+            public MappingResult mapResponseWithStatus(SnmpDevice d, ResponseEvent<?> response, Instant time) {
                 mapped.incrementAndGet();
-                return List.of();
+                return new MappingResult(List.of(), invalid.get(), 0, 0);
             }
         };
         group.setName("group");
@@ -73,6 +74,11 @@ class SnmpPollResponseTest {
             poll.run();
             assertEquals(1, mapped.get());
             assertEquals(1, injections.get());
+            assertEquals(AlarmState.NOMINAL, connector.getLastTransportStatus().getAlarmState());
+            invalid.set(1);
+            poll.run();
+            assertEquals(2, injections.get());
+            assertEquals(AlarmState.ALARM, connector.getLastTransportStatus().getAlarmState());
         } finally {
             connector.dispose();
         }
