@@ -145,6 +145,19 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         return new TimerTask() {
             @Override
             public void run() {
+                try {
+                    runPolling();
+                } catch (RuntimeException e) {
+                    LOG.log(Level.SEVERE, "SNMP polling task failed for group " + group.getName(), e);
+                    try {
+                        reportPollFailure(scheduledConnection);
+                    } catch (RuntimeException reportFailure) {
+                        LOG.log(Level.SEVERE, "Cannot report SNMP polling failure for group " + group.getName(), reportFailure);
+                    }
+                }
+            }
+
+            private void runPolling() {
                 Snmp theConnection;
                 synchronized (SnmpTransportConnector.this) {
                     theConnection = scheduledConnection;
@@ -152,8 +165,8 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                         return;
                     }
                 }
-                PDU request = group.preparePollRequest();
                 try {
+                    PDU request = group.preparePollRequest();
                     ResponseEvent<?> responseEvent = sendRequest(theConnection, request);
                     if (!beginCallback(theConnection)) {
                         return;
@@ -330,12 +343,20 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         }
         // OK, forward in separate task, use timer, one-off
         Snmp admittedConnection = connection;
-        this.deviceTimer.schedule(new TimerTask() {
-            @Override
-            public void run() {
-                dispatchActivity(activityInvocation, admittedConnection);
-            }
-        }, 0);
+        try {
+            this.deviceTimer.schedule(new TimerTask() {
+                @Override
+                public void run() {
+                    try {
+                        dispatchActivity(activityInvocation, admittedConnection);
+                    } catch (RuntimeException e) {
+                        LOG.log(Level.SEVERE, "SNMP activity task failed for " + activityInvocation.getPath(), e);
+                    }
+                }
+            }, 0);
+        } catch (IllegalStateException e) {
+            throw new ActivityHandlingException("SNMP scheduler is not accepting activities for " + getName(), e);
+        }
     }
 
     private synchronized boolean beginCallback(Snmp session) {

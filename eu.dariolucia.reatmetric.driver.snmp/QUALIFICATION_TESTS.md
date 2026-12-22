@@ -15,3 +15,5 @@
 - 2026-12-21, RMSNMP-007: SnmpSessionCommandTest reproduced sending a queued command on a replacement session using latches. It and existing SNMP tests pass after binding admission to the original session. Immediate completion on disposal and in-flight uncertainty remain covered by findings 010 and 017.
 
 - 2026-12-22, RMSNMP-008: SnmpPollShutdownTest reproduced disconnect returning during response mapping before the fix. Disconnect and disposal drain active mapping, discard delayed response and close-induced IOException, and wait for an in-flight SET in controlled latch tests. All SNMP module JUnit tests passed offline on Java 25 with SNMP4J 3.13.2. Pending SET cancellation remains under RMSNMP-010; tests do not establish live-agent interoperability.
+
+- 2026-12-22, RMSNMP-009: SnmpTimerIsolationTest reproduced timer termination on both request construction and activity progress exceptions. Both cases now allow another group to run, and a stopped scheduler rejects new activity admission. The SNMP module JUnit tests passed offline on Java 25 with SNMP4J 3.13.2.
