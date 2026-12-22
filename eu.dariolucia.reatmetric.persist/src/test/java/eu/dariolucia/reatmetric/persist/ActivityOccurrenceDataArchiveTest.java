@@ -25,7 +25,6 @@ import eu.dariolucia.reatmetric.api.model.SystemEntityPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,7 +48,7 @@ class ActivityOccurrenceDataArchiveTest {
 
     @Test
     void testActivityOccurrenceDataStoreRetrieve() throws IOException, ArchiveException, InterruptedException {
-        Path tempLocation = Files.createTempDirectory("reatmetric_");
+        Path tempLocation = Files.createTempFile("reatmetric_", "");
         // Now delete it
         Files.delete(tempLocation);
         try {
@@ -58,7 +57,7 @@ class ActivityOccurrenceDataArchiveTest {
             IArchive archive = af.buildArchive(tempLocation.toString());
             archive.connect();
             IActivityOccurrenceDataArchive activityArchive = archive.getArchive(IActivityOccurrenceDataArchive.class);
-            Instant t = Instant.now();
+            Instant t = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
             // store one activity occurrence
             ActivityOccurrenceReport creationReport = new ActivityOccurrenceReport(new LongUniqueId(0), t, null, "Creation", ActivityOccurrenceState.CREATION, null, ActivityReportState.OK, ActivityOccurrenceState.RELEASE, null);
             activityArchive.store(new ActivityOccurrenceData(new LongUniqueId(0), t, null, 12,"activity1", SystemEntityPath.fromString("root.activity1"), "t1", new HashMap<>(), new HashMap<>(), Collections.singletonList(creationReport), "routeA", "sourceB"));
@@ -202,11 +201,8 @@ class ActivityOccurrenceDataArchiveTest {
 
             archive.dispose();
         } finally {
-            // Delete all
-            Files.walk(tempLocation)
-                    .sorted(Comparator.reverseOrder())
-                    .map(Path::toFile)
-                    .forEach(File::delete);
+            Files.deleteIfExists(Path.of(tempLocation + ".mv.db"));
+            Files.deleteIfExists(Path.of(tempLocation + ".trace.db"));
         }
     }
 }

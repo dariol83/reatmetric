@@ -29,14 +29,12 @@ import eu.dariolucia.reatmetric.api.parameters.Validity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -56,7 +54,7 @@ class ParameterDataArchiveTest {
 
     @Test
     void testParameterDataStoreRetrieve() throws IOException, ArchiveException, InterruptedException, SQLException {
-        Path tempLocation = Files.createTempDirectory("reatmetric_");
+        Path tempLocation = Files.createTempFile("reatmetric_", "");
         // Now delete it
         Files.delete(tempLocation);
         try {
@@ -126,11 +124,8 @@ class ParameterDataArchiveTest {
             assertEquals(2, p2count);
             archive.dispose();
         } finally {
-            // Delete all
-            Files.walk(tempLocation)
-                    .sorted(Comparator.reverseOrder())
-                    .map(Path::toFile)
-                    .forEach(File::delete);
+            Files.deleteIfExists(Path.of(tempLocation + ".mv.db"));
+            Files.deleteIfExists(Path.of(tempLocation + ".trace.db"));
         }
     }
 }

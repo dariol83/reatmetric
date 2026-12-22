@@ -24,12 +24,10 @@ import eu.dariolucia.reatmetric.api.messages.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -49,7 +47,7 @@ class AcknowledgedMessageArchiveTest {
 
     @Test
     void testOperationalMessageStoreRetrieve() throws IOException, ArchiveException, InterruptedException {
-        Path tempLocation = Files.createTempDirectory("reatmetric_");
+        Path tempLocation = Files.createTempFile("reatmetric_", "");
         // Now delete it
         Files.delete(tempLocation);
         try {
@@ -92,11 +90,8 @@ class AcknowledgedMessageArchiveTest {
             // dispose
             archive.dispose();
         } finally {
-            // Delete all
-            Files.walk(tempLocation)
-                    .sorted(Comparator.reverseOrder())
-                    .map(Path::toFile)
-                    .forEach(File::delete);
+            Files.deleteIfExists(Path.of(tempLocation + ".mv.db"));
+            Files.deleteIfExists(Path.of(tempLocation + ".trace.db"));
         }
     }
 }
