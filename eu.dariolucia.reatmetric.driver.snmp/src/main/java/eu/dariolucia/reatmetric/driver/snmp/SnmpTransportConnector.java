@@ -49,6 +49,8 @@ import org.snmp4j.event.ResponseEvent;
 import org.snmp4j.smi.*;
 import org.snmp4j.transport.DefaultTcpTransportMapping;
 import org.snmp4j.transport.DefaultUdpTransportMapping;
+import org.snmp4j.transport.AbstractTransportMapping;
+import org.snmp4j.transport.TransportAuditEvent;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -69,6 +71,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -102,6 +105,11 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private int commandHighWater;
     private final Map<GroupConfiguration, GroupHealth> groupHealth = new IdentityHashMap<>();
     private final Map<GroupConfiguration, PollMetrics> pollMetrics = new IdentityHashMap<>();
+    private final AtomicLong sentMessageBytes = new AtomicLong();
+    private final AtomicLong receivedMessageBytes = new AtomicLong();
+    private long bitrateStartedNanos;
+    private long previousSentBytes;
+    private long previousReceivedBytes;
     private final Map<GroupConfiguration, Integer> learnedBatchLimits = new IdentityHashMap<>();
     private long groupHealthVersion;
 
@@ -279,8 +287,23 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     }
 
     @Override
-    protected Pair<Long, Long> computeBitrate() {
-        return null;
+    protected synchronized Pair<Long, Long> computeBitrate() {
+        long now = System.nanoTime();
+        long sent = sentMessageBytes.get();
+        long received = receivedMessageBytes.get();
+        long elapsed = now - bitrateStartedNanos;
+        if (bitrateStartedNanos == 0 || elapsed <= 0) {
+            bitrateStartedNanos = now;
+            previousSentBytes = sent;
+            previousReceivedBytes = received;
+            return Pair.of(0L, 0L);
+        }
+        long tx = (long) ((sent - previousSentBytes) * 8_000_000_000.0 / elapsed);
+        long rx = (long) ((received - previousReceivedBytes) * 8_000_000_000.0 / elapsed);
+        bitrateStartedNanos = now;
+        previousSentBytes = sent;
+        previousReceivedBytes = received;
+        return Pair.of(tx, rx);
     }
 
     @Override
@@ -294,6 +317,20 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         TransportMapping<?> transport = null;
         try {
             transport = createTransport();
+            if (transport instanceof AbstractTransportMapping<?> auditable) {
+                auditable.addTransportAuditListener(event -> {
+                    byte[] message = event.getMessage();
+                    if (message != null && event.getOperation() == TransportAuditEvent.TransportOperation.SEND) {
+                        sentMessageBytes.addAndGet(message.length);
+                    } else if (message != null && event.getOperation() == TransportAuditEvent.TransportOperation.RECEIVE) {
+                        receivedMessageBytes.addAndGet(message.length);
+                    }
+                    return true;
+                });
+            }
+            bitrateStartedNanos = System.nanoTime();
+            previousSentBytes = sentMessageBytes.get();
+            previousReceivedBytes = receivedMessageBytes.get();
             this.connection = new Snmp(transport);
             transport.listen();
             for(GroupConfiguration gc : device.getDeviceConfiguration().getGroupConfigurationList()) {
@@ -890,7 +927,9 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 DebugInformation.of(getName(), "SET high water", commandHighWater, limit, null),
                 DebugInformation.of(getName(), "Oldest queued SET age", TimeUnit.NANOSECONDS.toMillis(oldestNanos), null, "ms"),
                 DebugInformation.of(getName(), "Rejected SETs", rejectedCommands, null, null),
-                DebugInformation.of(getName(), "Expired SETs", expiredCommands, null, null)));
+                DebugInformation.of(getName(), "Expired SETs", expiredCommands, null, null),
+                DebugInformation.of(getName(), "SNMP message bytes sent", sentMessageBytes.get(), null, "bytes"),
+                DebugInformation.of(getName(), "SNMP message bytes received", receivedMessageBytes.get(), null, "bytes")));
         for (var entry : pollMetrics.entrySet()) {
             String name = getName() + "/" + entry.getKey().getName();
             PollMetrics metrics = entry.getValue();
