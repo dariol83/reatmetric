@@ -1,5 +1,7 @@
 # Qualification test results
 
+- 2026-12-22, RMSNMP-020 (partial): GroupConfigurationTest reproduced polling of an unresolved destination. Unresolved OIDs are excluded, mixed groups remain degraded and a group with no resolved OIDs is failed; reinitialization restores fixed mappings. The SNMP JUnit suite passed offline on Java 25. Strict mode and descriptor/raw-type validation remain unimplemented.
+
 - 2026-12-22, RMSNMP-024: SnmpConfigurationStreamTest reproduced JAXB closing a caller-owned input. Both loaders preserve caller ownership on success and parse failure; the main driver and referenced-device file openings use try-with-resources. The stream and startup tests passed offline on Java 25. File-descriptor stress testing was not performed.
 
 - 2026-12-22, RMSNMP-023: SnmpActivityHandlerRouteTest reproduced read-only route advertisement. Open writable and read-only connector doubles now expose only the writable route; that test and SnmpStartupValidationTest passed offline on Java 25. Setter model descriptor and argument validation is not yet implemented.

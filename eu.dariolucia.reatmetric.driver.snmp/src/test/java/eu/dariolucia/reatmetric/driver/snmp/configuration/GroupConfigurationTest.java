@@ -132,10 +132,17 @@ class GroupConfigurationTest {
                 entry(2, "Status", OidEntryType.INTEGER));
         group.initialise("TEST.Device", processingModel(Map.of("TEST.Device.Status", 202)));
 
+        assertTrue(group.hasUnresolvedMappings());
+        assertEquals(List.of(new OID(OID_PREFIX + 2)), group.preparePollRequest().getVariableBindings().stream()
+                .map(VariableBinding::getOid).toList());
+
         assertEquals(List.of(ParameterSample.of(202, GENERATION_TIME, GENERATION_TIME, null,
                         7, "test-device", null)),
                 group.mapResponse(device(), berEvent(group, response(
                         binding(1, new Integer32(99)), binding(2, new Integer32(7)))), GENERATION_TIME));
+        group.initialise("TEST.Device", processingModel(Map.of("TEST.Device.Missing", 201, "TEST.Device.Status", 202)));
+        assertFalse(group.hasUnresolvedMappings());
+        assertEquals(2, group.preparePollRequest().size());
     }
 
     @Test

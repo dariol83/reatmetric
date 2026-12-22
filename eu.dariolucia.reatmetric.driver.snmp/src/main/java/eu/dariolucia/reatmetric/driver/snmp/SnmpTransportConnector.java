@@ -379,6 +379,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 }
                 try {
                     PDU request = group.preparePollRequest();
+                    if (request.size() == 0 && group.hasUnresolvedMappings()) {
+                        reportPollFailure(theConnection, group);
+                        return;
+                    }
                     PollResult result = pollBatches(theConnection, group, request);
                     if (result == null) {
                         return;
@@ -411,7 +415,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         ResponseEvent<?> responseEvent = new ResponseEvent<>(this, null, request, pollResult.response(), null);
         GroupConfiguration.MappingResult result = group.mapResponseWithStatus(device, responseEvent, generationTime);
         injectSamples(result.samples());
-        boolean complete = pollResult.failedRequests() == 0 && result.complete()
+        boolean complete = !group.hasUnresolvedMappings() && pollResult.failedRequests() == 0 && result.complete()
                 && (group.getOidEntryList().isEmpty() || !result.samples().isEmpty());
         if (!complete) {
             LOG.warning("Partial SNMP acquisition for group " + group.getName() + ": invalid=" + result.invalidCount()

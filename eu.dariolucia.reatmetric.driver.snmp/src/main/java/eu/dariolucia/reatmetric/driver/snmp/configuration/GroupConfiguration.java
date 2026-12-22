@@ -111,6 +111,9 @@ public class GroupConfiguration {
     @XmlTransient
     private volatile Map<OID, ResolvedMapping> oid2parameterMap = Map.of();
 
+    @XmlTransient
+    private volatile boolean mappingInitialised;
+
     private record ResolvedMapping(OidEntry entry, int externalId) { }
 
     /** Samples and acquisition diagnostics for one response. */
@@ -161,12 +164,21 @@ public class GroupConfiguration {
             }
         }
         oid2parameterMap = Map.copyOf(resolved);
+        mappingInitialised = true;
+    }
+
+    /** Whether every configured entry has a resolved destination. */
+    public boolean hasUnresolvedMappings() {
+        return mappingInitialised && oid2parameterMap.size() != oidEntryList.size();
     }
 
     public PDU preparePollRequest() {
         PDU pdu = new PDU();
         for(OidEntry oid : oidEntryList) {
-            pdu.add(new VariableBinding(oid.toOid()));
+            OID value = oid.toOid();
+            if (!mappingInitialised || oid2parameterMap.containsKey(value)) {
+                pdu.add(new VariableBinding(value));
+            }
         }
         pdu.setType(PDU.GET);
         return pdu;
