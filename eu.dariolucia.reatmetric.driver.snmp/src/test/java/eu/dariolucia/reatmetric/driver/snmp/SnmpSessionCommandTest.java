@@ -32,6 +32,35 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Ensures commands admitted on an old session cannot run on its replacement. */
 class SnmpSessionCommandTest {
+    /** A session invalidated immediately before dispatch produces an UNKNOWN execution report. */
+    @Test
+    void invalidatedSessionAtDispatchReportsUnknown() throws Exception {
+        List<ActivityProgress> reports = new CopyOnWriteArrayList<>();
+        IProcessingModel model = (IProcessingModel) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{IProcessingModel.class}, (p, method, args) -> {
+                    if (method.getName().equals("reportActivityProgress")) reports.add((ActivityProgress) args[0]);
+                    return null;
+                });
+        SnmpDevice device = new SnmpDevice();
+        device.setName("test"); device.setPath("TEST"); device.setConnectionString("udp:127.0.0.1/161");
+        Field configuration = SnmpDevice.class.getDeclaredField("deviceConfiguration");
+        configuration.setAccessible(true); configuration.set(device, new SnmpDeviceConfiguration());
+        SnmpTransportConnector connector = new SnmpTransportConnector("test", device, null, model);
+        connector.prepare();
+        try (Snmp oldSession = new Snmp()) {
+            var dispatch = SnmpTransportConnector.class.getDeclaredMethod("dispatchActivity", IActivityHandler.ActivityInvocation.class, Snmp.class);
+            dispatch.setAccessible(true);
+            var invocation = new IActivityHandler.ActivityInvocation(new LongUniqueId(1), 1, Instant.now(),
+                    SystemEntityPath.fromString("TEST.SET"), "SET", Map.of(), Map.of(), "test", "test");
+            dispatch.invoke(connector, invocation, oldSession);
+            assertEquals(1, reports.size());
+            assertEquals(ActivityReportState.UNKNOWN, reports.getFirst().getStatus());
+            assertEquals(eu.dariolucia.reatmetric.api.activity.ActivityOccurrenceState.EXECUTION, reports.getFirst().getState());
+        } finally {
+            connector.dispose();
+        }
+    }
+
     @Test
     void queuedCommandDoesNotUseReplacementSession() throws Exception {
         List<ActivityProgress> reports = new CopyOnWriteArrayList<>();

@@ -1070,13 +1070,8 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
 
     private void dispatchActivity(IActivityHandler.ActivityInvocation activityInvocation, Snmp admittedConnection) {
         if (!beginCallback(admittedConnection)) {
-            Instant time = Instant.now();
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                    ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.PENDING,
-                    ActivityOccurrenceState.TRANSMISSION);
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                    ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
-                    ActivityOccurrenceState.RELEASE, "NOT_SENT: admission session is no longer available");
+            reportUnknownAfterShutdown(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(),
+                    "NOT_SENT: admission session is no longer available");
             return;
         }
         try {
