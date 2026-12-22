@@ -86,7 +86,7 @@ class SnmpSessionCommandTest {
             release.countDown();
             assertTrue(drained.await(5, TimeUnit.SECONDS));
             assertEquals(0, sends.get());
-            assertEquals(ActivityReportState.FATAL, reports.getLast().getStatus());
+            assertEquals(ActivityReportState.UNKNOWN, reports.getLast().getStatus());
         } finally {
             release.countDown();
             connector.dispose();

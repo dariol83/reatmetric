@@ -869,7 +869,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private RuntimeException reportCancelledCommands(List<CommandTask> cancelledCommands, RuntimeException failure) {
         for (CommandTask command : cancelledCommands) {
             try {
-                reportCancelledCommand(command);
+                reportUnknownAfterShutdown(command.key.activityId(), command.key.occurrenceId(), command.cancellationReason);
+                synchronized (this) {
+                    commands.remove(command.key, command);
+                }
             } catch (RuntimeException e) {
                 LOG.log(Level.SEVERE, "Cannot report cancellation for SNMP activity " + command.key, e);
                 if (failure == null) {
@@ -900,6 +903,11 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         synchronized (this) {
             commands.remove(command.key, command);
         }
+    }
+
+    private void reportUnknownAfterShutdown(int activityId, IUniqueId occurrenceId, String reason) {
+        reportActivityState(activityId, occurrenceId, Instant.now(), ActivityOccurrenceState.EXECUTION,
+                EXECUTION_REPORT_NAME, ActivityReportState.UNKNOWN, ActivityOccurrenceState.EXECUTION, reason);
     }
 
     private void waitForLifecycleChange() {
@@ -1090,9 +1098,8 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             theConnection = connection;
         }
         if (theConnection == null || theConnection != admittedConnection) {
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), Instant.now(),
-                    ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
-                    ActivityOccurrenceState.RELEASE, "NOT_SENT: admission session is no longer available");
+            reportUnknownAfterShutdown(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(),
+                    "NOT_SENT: admission session is no longer available");
             return;
         }
 
@@ -1123,9 +1130,19 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             return;
         } catch (IOException | RuntimeException e) {
             LOG.log(Level.SEVERE, "SNMP SET transport failed for activity " + activityInvocation.getPath(), e);
+            if (!isCurrentSession(admittedConnection)) {
+                reportUnknownAfterShutdown(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(),
+                        "UNKNOWN: session closed while SET was in flight");
+                return;
+            }
             reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), Instant.now(),
                     ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.FATAL,
                     ActivityOccurrenceState.EXECUTION, "UNKNOWN: transport failed after SET was handed to SNMP; the operation may have been applied");
+            return;
+        }
+        if (!isCurrentSession(admittedConnection)) {
+            reportUnknownAfterShutdown(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(),
+                    "UNKNOWN: session closed while SET was in flight");
             return;
         }
         if (isSuccessfulSetResponse(request, responseEvent)) {

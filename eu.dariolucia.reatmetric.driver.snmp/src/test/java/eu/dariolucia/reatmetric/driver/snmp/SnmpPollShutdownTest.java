@@ -102,7 +102,7 @@ class SnmpPollShutdownTest {
             assertTrue(stopped.await(5, TimeUnit.SECONDS));
             dispatchThread.join(5000);
             assertFalse(dispatchThread.isAlive());
-            assertEquals(ActivityReportState.OK, reports.getLast().getStatus());
+            assertEquals(ActivityReportState.UNKNOWN, reports.getLast().getStatus());
         } finally {
             release.countDown();
             if (dispatchThread != null) dispatchThread.join(5000);
