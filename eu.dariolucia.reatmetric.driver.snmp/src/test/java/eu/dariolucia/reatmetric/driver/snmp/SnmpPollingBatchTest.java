@@ -106,7 +106,7 @@ class SnmpPollingBatchTest {
         assertEquals(38, result.samples().size());
         assertEquals(38, result.samples().stream().map(ParameterSample::getId).distinct().count());
         assertEquals(AlarmState.ALARM, result.alarm());
-        assertEquals(1L, result.transportFailures());
+        assertEquals(0L, result.transportFailures());
     }
 
     private Result poll(int count, int maxAccepted, boolean v1Error) throws Exception {
@@ -171,10 +171,11 @@ class SnmpPollingBatchTest {
                 @Override public <A extends Address> ResponseEvent<A> send(PDU request, Target<A> target) throws IOException {
                     sizes.add(request.size());
                     lengths.add(request.getBERLength());
-                    if (sizes.size() == failAtRequest) throw new IOException("synthetic batch loss");
                     PDU response = new PDU();
                     response.setType(PDU.RESPONSE);
-                    if (maxAccepted > 0 && request.size() > maxAccepted) {
+                    if (sizes.size() == failAtRequest) {
+                        response.setErrorStatus(PDU.genErr);
+                    } else if (maxAccepted > 0 && request.size() > maxAccepted) {
                         response.setErrorStatus(PDU.tooBig);
                     } else if (v1Error && request.getVariableBindings().stream().anyMatch(v -> v.getOid().last() == 2)) {
                         response.setErrorStatus(PDU.noSuchName);

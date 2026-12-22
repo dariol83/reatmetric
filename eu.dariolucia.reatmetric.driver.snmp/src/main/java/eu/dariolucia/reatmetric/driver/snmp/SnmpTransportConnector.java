@@ -469,7 +469,11 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     }
                 } catch (IOException e) {
                     LOG.log(Level.WARNING, "Request to endpoint " + device.getConnectionString() + " returned an exception for group " + group.getName() + ": " + e.getMessage(), e);
-                    reportPollFailure(theConnection, group);
+                    try {
+                        reportPollFailure(theConnection, group);
+                    } finally {
+                        stopSession(false, theConnection, true);
+                    }
                 } catch (Exception e) {
                     LOG.log(Level.WARNING, "Request to endpoint " + device.getConnectionString() + " returned an unknown exception for group " + group.getName() + ": " + e.getMessage(), e);
                     reportPollFailure(theConnection, group);
@@ -538,13 +542,11 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             }
             try {
                 event = sendRequest(session, batch, target);
-            } catch (IOException | RuntimeException e) {
+            } catch (IOException e) {
                 synchronized (this) {
                     ++pollMetrics.get(group).transportFailures;
                 }
-                LOG.log(Level.WARNING, "SNMP GET failed for group " + group.getName(), e);
-                ++failed;
-                continue;
+                throw e;
             } finally {
                 synchronized (this) {
                     pollMetrics.get(group).lastRequestNanos = System.nanoTime() - requestStarted;
@@ -558,15 +560,13 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     ++pollMetrics.get(group).timeouts;
                 }
                 LOG.warning("SNMP GET timed out for group " + group.getName());
-                ++failed;
-                continue;
+                throw new IOException("SNMP GET timed out for group " + group.getName());
             }
             if (event.getError() != null && event.getResponse() == null) {
                 synchronized (this) {
                     ++pollMetrics.get(group).transportFailures;
                 }
-                ++failed;
-                continue;
+                throw new IOException("SNMP GET transport failed for group " + group.getName(), event.getError());
             }
             if (group.isDistributePdu()) {
                 if (!beginCallback(session)) {
@@ -584,6 +584,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     synchronized (this) {
                         ++pollMetrics.get(group).transportFailures;
                     }
+                    throw new IOException("SNMP GET transport failed for group " + group.getName(), event.getError());
                 }
                 ++failed;
                 continue;
@@ -768,15 +769,15 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
 
     @Override
     protected void doDisconnect() {
-        stopSession(false);
+        stopSession(false, null, false);
     }
 
     @Override
     protected void doDispose() {
-        stopSession(true);
+        stopSession(true, null, false);
     }
 
-    private void stopSession(boolean disposing) {
+    private void stopSession(boolean disposing, Snmp expectedSession, boolean error) {
         if (callbackDepth.get() != 0) {
             throw new IllegalStateException("Cannot stop an SNMP connector from its own callback");
         }
@@ -788,6 +789,9 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     throw new IllegalStateException("Cannot recursively stop an SNMP connector");
                 }
                 waitForLifecycleChange();
+            }
+            if (expectedSession != null && connection != expectedSession) {
+                return;
             }
             if (disposing) {
                 disposed = true;
@@ -842,16 +846,17 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 }
             }
             failure = reportCancelledCommands(failedInFlight, failure);
-            updateConnectionStatus(TransportConnectionStatus.IDLE);
+            if (!error) updateConnectionStatus(TransportConnectionStatus.IDLE);
             synchronized (this) {
                 groupHealth.clear();
                 ++groupHealthVersion;
             }
-            updateAlarmState(AlarmState.NOT_APPLICABLE);
+            updateAlarmState(error ? AlarmState.ERROR : AlarmState.NOT_APPLICABLE);
         } finally {
             synchronized (this) {
                 closing = false;
                 stoppingThread = null;
+                if (error && !disposed) updateConnectionStatus(TransportConnectionStatus.ERROR);
                 notifyAll();
             }
         }
