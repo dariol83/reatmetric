@@ -1,5 +1,7 @@
 # Qualification test results
 
+- 2026-12-22, RMSNMP-026: SnmpSetOutcomeTest reproduced absent SET request metrics. Controlled SET timeout, response and invalid-request cases pass together with SnmpCommandAdmissionTest on Java 25. The duration values are local observations and do not establish remote execution time or production latency.
+
 - 2026-12-22, RMSNMP-026: SnmpSchedulingIsolationTest reproduced missing coalescing metrics. Two suppressed polls while a request or its mapping is blocked are now counted; scheduling and group-health JUnit tests passed offline on Java 25. Queue delay measures worker wait, not timer deadline lateness.
 
 - 2026-12-22, RMSNMP-026: SnmpGroupHealthTest reproduced absent GET failure and timing diagnostics. Controlled timeouts, transport failures and valid samples now reconcile with debug information; SnmpGroupHealthTest and SnmpPollingBatchTest passed offline on Java 25. Request duration includes SNMP4J retry wait and is not an individual packet RTT.

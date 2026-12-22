@@ -126,6 +126,8 @@ Per-group GET request, timeout and transport-failure counts and last GET duratio
 
 Per-group coalesced and rejected poll counts show scheduling pressure. The last poll queue delay measures the time from scheduler submission to worker start, not timer deadline lateness.
 
+SET diagnostics include the number of calls handed to SNMP4J, the last such call duration, the last worker queue delay and the time from admission to dispatch completion. The last two measurements apply to commands that reached the worker; queued cancellations and expirations do not replace them. SET call duration includes configured retries and does not prove when a remote operation executed.
+
 Transport bitrate and the lifetime message-byte counters use SNMP4J transport audit events. They count encoded SNMP messages, including retries, but exclude UDP/TCP and IP headers. Send events are measured when handed to the transport and can include a message that subsequently fails to send. Receive counts include messages delivered to the SNMP transport before protocol validation. Enabling SNMP4J auditing entails a receive-buffer copy; assess its overhead for the intended workload.
 Upon establishing of the connection, polling PDUs for each group are constructed and sent with the specified period.
 Returned OID values are mapped to the parameters specified the _path_ attribute, prefixed with the _path_ value specified

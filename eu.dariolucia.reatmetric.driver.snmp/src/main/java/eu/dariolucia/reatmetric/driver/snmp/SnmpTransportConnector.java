@@ -102,6 +102,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private final Map<ActivityKey, CommandTask> commands = new LinkedHashMap<>();
     private long rejectedCommands;
     private long expiredCommands;
+    private long setRequests;
+    private long lastSetRequestNanos;
+    private long lastSetQueueNanos;
+    private long lastSetDispatchNanos;
     private int commandHighWater;
     private final Map<GroupConfiguration, GroupHealth> groupHealth = new IdentityHashMap<>();
     private final Map<GroupConfiguration, PollMetrics> pollMetrics = new IdentityHashMap<>();
@@ -157,6 +161,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                         return;
                     }
                     running = true;
+                    lastSetQueueNanos = System.nanoTime() - admittedNanos;
                     deadline.cancel(false);
                 }
             }
@@ -176,6 +181,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             } finally {
                 activeCommand.remove();
                 synchronized (SnmpTransportConnector.this) {
+                    lastSetDispatchNanos = System.nanoTime() - admittedNanos;
                     if (dispatchFailure == null) {
                         commands.remove(key, this);
                     }
@@ -735,7 +741,17 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         if (command != null && command.isExpired()) {
             throw new CommandExpiredException();
         }
-        return theConnection.send(request, requestTarget);
+        long start = System.nanoTime();
+        synchronized (this) {
+            ++setRequests;
+        }
+        try {
+            return theConnection.send(request, requestTarget);
+        } finally {
+            synchronized (this) {
+                lastSetRequestNanos = System.nanoTime() - start;
+            }
+        }
     }
 
     private static final class CommandExpiredException extends Exception { }
@@ -968,6 +984,10 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 DebugInformation.of(getName(), "Oldest queued SET age", TimeUnit.NANOSECONDS.toMillis(oldestNanos), null, "ms"),
                 DebugInformation.of(getName(), "Rejected SETs", rejectedCommands, null, null),
                 DebugInformation.of(getName(), "Expired SETs", expiredCommands, null, null),
+                DebugInformation.of(getName(), "SET requests", setRequests, null, null),
+                DebugInformation.of(getName(), "Last SET request duration", TimeUnit.NANOSECONDS.toMillis(lastSetRequestNanos), null, "ms"),
+                DebugInformation.of(getName(), "Last SET queue delay", TimeUnit.NANOSECONDS.toMillis(lastSetQueueNanos), null, "ms"),
+                DebugInformation.of(getName(), "Last SET admission to dispatch end", TimeUnit.NANOSECONDS.toMillis(lastSetDispatchNanos), null, "ms"),
                 DebugInformation.of(getName(), "SNMP message bytes sent", sentMessageBytes.get(), null, "bytes"),
                 DebugInformation.of(getName(), "SNMP message bytes received", receivedMessageBytes.get(), null, "bytes")));
         for (var entry : pollMetrics.entrySet()) {

@@ -74,6 +74,7 @@ class SnmpSetOutcomeTest {
         assertEquals(1, result.sends());
         assertEquals(ActivityReportState.FATAL, result.last().getStatus());
         assertTrue(String.valueOf(result.last().getResult()).contains("UNKNOWN"));
+        assertEquals(1L, result.setRequests());
     }
 
     @Test
@@ -156,11 +157,13 @@ class SnmpSetOutcomeTest {
             Method dispatch = SnmpTransportConnector.class.getDeclaredMethod("dispatchActivity", IActivityHandler.ActivityInvocation.class, Snmp.class);
             dispatch.setAccessible(true);
             dispatch.invoke(connector, invocation, session);
-            return new Result(retries.get(), timeout.get(), readRetries, sends.get(), reports.getLast(), sendCompletion.get());
+            long requests = connector.commandDebugInfo().stream().filter(i -> i.getName().equals("SET requests"))
+                    .map(i -> (Long) i.getMeasure()).findFirst().orElseThrow();
+            return new Result(retries.get(), timeout.get(), readRetries, sends.get(), reports.getLast(), sendCompletion.get(), requests);
         } finally {
             connector.dispose();
         }
     }
 
-    private record Result(int retries, long timeout, int readRetries, int sends, ActivityProgress last, Instant sendCompletion) { }
+    private record Result(int retries, long timeout, int readRetries, int sends, ActivityProgress last, Instant sendCompletion, long setRequests) { }
 }
