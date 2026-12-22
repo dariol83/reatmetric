@@ -161,6 +161,9 @@ class SnmpStartupValidationTest {
                 .setOid(".1.3.6.1.2.1.1.1.0");
         assertNotNull(SnmpTransportConnector.validateDevice(valid));
         SnmpDevice invalid = device("device", "TEST");
+        invalid.setReportAlarm(null);
+        assertThrows(IllegalArgumentException.class, () -> SnmpTransportConnector.validateDevice(invalid));
+        invalid.setReportAlarm(eu.dariolucia.reatmetric.driver.snmp.configuration.ReportAlarmMode.PER_GROUP);
         invalid.setTimeout(0);
         assertThrows(IllegalArgumentException.class, () -> SnmpTransportConnector.validateDevice(invalid));
         invalid.setTimeout(100);

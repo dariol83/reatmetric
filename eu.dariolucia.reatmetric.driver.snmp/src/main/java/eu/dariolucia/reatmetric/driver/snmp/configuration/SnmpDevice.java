@@ -49,6 +49,9 @@ public class SnmpDevice {
     @XmlAttribute(name = "version")
     private SnmpVersionEnum version = SnmpVersionEnum.V2;
 
+    @XmlAttribute(name = "report-alarm")
+    private ReportAlarmMode reportAlarm = ReportAlarmMode.PER_GROUP;
+
     @XmlAttribute(name = "path", required = true)
     private String path;
 
@@ -128,6 +131,14 @@ public class SnmpDevice {
 
     public void setRetries(int retries) {
         this.retries = retries;
+    }
+
+    public ReportAlarmMode getReportAlarm() {
+        return reportAlarm;
+    }
+
+    public void setReportAlarm(ReportAlarmMode reportAlarm) {
+        this.reportAlarm = reportAlarm;
     }
 
     public int getSetRetries() {

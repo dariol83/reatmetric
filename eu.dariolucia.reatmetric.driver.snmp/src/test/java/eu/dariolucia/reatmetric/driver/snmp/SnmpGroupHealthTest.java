@@ -8,6 +8,7 @@ import eu.dariolucia.reatmetric.driver.snmp.configuration.OidEntry;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.OidEntryType;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDevice;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDeviceConfiguration;
+import eu.dariolucia.reatmetric.driver.snmp.configuration.ReportAlarmMode;
 import org.junit.jupiter.api.Test;
 import org.snmp4j.PDU;
 import org.snmp4j.Snmp;
@@ -30,6 +31,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class SnmpGroupHealthTest {
     @Test
     void successfulGroupDoesNotHideAnUnpolledOrFailedGroup() throws Exception {
+        verifyLatestGroupStates(ReportAlarmMode.PER_GROUP);
+    }
+
+    /** Cycle mode reports failures immediately and considers all latest group results on every poll. */
+    @Test
+    void pollingCycleEvaluatesLatestStatesOnEveryGroupResult() throws Exception {
+        verifyLatestGroupStates(ReportAlarmMode.PER_POLLING_CYCLE);
+    }
+
+    private void verifyLatestGroupStates(ReportAlarmMode mode) throws Exception {
         AtomicBoolean firstHealthy = new AtomicBoolean(false);
         AtomicBoolean secondPartial = new AtomicBoolean(false);
         IProcessingModel model = (IProcessingModel) Proxy.newProxyInstance(getClass().getClassLoader(),
@@ -44,6 +55,7 @@ class SnmpGroupHealthTest {
         configuration.setGroupConfigurationList(List.of(first, second));
         SnmpDevice device = new SnmpDevice();
         device.setName("test");
+        device.setReportAlarm(mode);
         device.setPath("TEST");
         device.setConnectionString("udp:127.0.0.1/161");
         Field configurationField = SnmpDevice.class.getDeclaredField("deviceConfiguration");
