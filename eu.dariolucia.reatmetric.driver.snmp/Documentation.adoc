@@ -164,6 +164,8 @@ INTEGER and LONG mappings accept signed Integer32, Counter32, Gauge32, TimeTicks
 
 SETs use zero automatic retries by default, even when GET retries are configured. Existing deployments that require repeatable SETs can opt in using set-retries after confirming all affected operations are safe to repeat. Terminal reports use result text beginning with NOT_SENT for a request rejected before transmission, REJECTED for an explicit agent rejection, or UNKNOWN when the remote outcome cannot be established, including transport loss and commit/undo failure. FATAL ends occurrence tracking and does not prove that the remote operation did not happen. Verify device state before retrying an UNKNOWN operation. Automatic readback is not provided.
 
+Poll ticks use a bounded per-device worker pool (up to two concurrent groups), and repeated ticks are coalesced while a group is queued or running. SET activities use a separate single worker and retain per-device order. Polls and SETs may be in flight concurrently on the SNMP session. Initial poll ticks are not staggered. These worker limits have not been qualified against a production workload; accepted SET queue limits are addressed separately.
+
 ===== Utility for generation of device configuration file and corresponding processing model
 The eu.dariolucia.reatmetric.driver.snmp.util module contains a utility program called BasicComputerDriverGenerator,
 which allows the rapid generation of a SNMP configuration for a computer. It is sufficient to run the program.

@@ -22,11 +22,10 @@ import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Timer;
-import java.util.TimerTask;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -147,14 +146,14 @@ class SnmpQueuedCommandShutdownTest {
                 }
             });
             connector.open();
-            Field timerField = SnmpTransportConnector.class.getDeclaredField("deviceTimer");
-            timerField.setAccessible(true);
-            Timer timer = (Timer) timerField.get(connector);
-            timer.schedule(new TimerTask() { public void run() {
+            Field workerField = SnmpTransportConnector.class.getDeclaredField("commandWorker");
+            workerField.setAccessible(true);
+            ThreadPoolExecutor worker = (ThreadPoolExecutor) workerField.get(connector);
+            worker.execute(() -> {
                 blocked.countDown();
                 try { release.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
                 finally { exited.countDown(); }
-            }}, 0);
+            });
             assertTrue(blocked.await(5, TimeUnit.SECONDS));
             for (int id = 1; id <= 3; id++) {
                 connector.executeActivity(new IActivityHandler.ActivityInvocation(new LongUniqueId(id), 1, Instant.now(),

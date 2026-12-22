@@ -31,3 +31,5 @@
 - 2026-12-22, RMSNMP-015: OidEntryNumericTest reproduced Counter32 signed overflow and acceptance of NaN. Real SNMP4J Integer32, Counter32, Gauge32, TimeTicks, Counter64, OID and incompatible syntax boundary cases now pass, together with all SNMP module JUnit tests. Unsigned Counter64 values above Long.MAX_VALUE remain unsupported by the signed LONG mapping.
 
 - 2026-12-22, RMSNMP-017: SnmpSetOutcomeTest reproduced GET retry inheritance and undifferentiated failures. Controlled tests cover default and configured SET targets, XML defaults, explicit rejection, commit/undo uncertainty, pre-send rejection and transport loss. All SNMP module JUnit tests passed offline; real-agent loss/retry and readback interoperability were not tested.
+
+- 2026-12-22, RMSNMP-018: SnmpSchedulingIsolationTest reproduced a blocked GET delaying another group and SET. Controlled tests now cover blocked GET, blocked mapping, poll coalescing and SET ordering; all SNMP module JUnit tests passed offline. No production latency/throughput benchmark or live-agent concurrent-request interoperability was performed. Initial poll staggering and bounded SET admission remain outstanding.

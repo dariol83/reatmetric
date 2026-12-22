@@ -26,6 +26,7 @@ import java.util.Timer;
 import java.util.TimerTask;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadPoolExecutor;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -107,7 +108,9 @@ class SnmpTimerIsolationTest {
             good.setName("good");
             timer.schedule((TimerTask) build.invoke(connector, good), 0);
             assertTrue(healthy.await(5, TimeUnit.SECONDS), "healthy poll should still run");
-            timer.cancel();
+            Field workerField = SnmpTransportConnector.class.getDeclaredField("commandWorker");
+            workerField.setAccessible(true);
+            ((ThreadPoolExecutor) workerField.get(connector)).shutdown();
             assertThrows(ActivityHandlingException.class, () -> connector.executeActivity(
                     new IActivityHandler.ActivityInvocation(new LongUniqueId(2), 1, Instant.now(),
                             SystemEntityPath.fromString("TEST.SET"), "SET",

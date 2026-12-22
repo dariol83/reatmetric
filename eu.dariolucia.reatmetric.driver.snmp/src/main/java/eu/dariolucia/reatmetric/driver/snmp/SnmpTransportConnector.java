@@ -57,6 +57,14 @@ import java.math.BigInteger;
 import java.rmi.RemoteException;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -70,6 +78,8 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private final IRawDataBroker rawDataBroker;
     private final IProcessingModel processingModel;
     private final Timer deviceTimer;
+    private final ThreadPoolExecutor pollWorkers;
+    private final ThreadPoolExecutor commandWorker;
     private final CommunityTarget<Address> target;
     private final Target<Address> setTarget;
     private volatile Snmp connection;
@@ -82,6 +92,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private final List<TimerTask> pollingTasks = new LinkedList<>();
     private final Map<ActivityKey, CommandTask> commands = new LinkedHashMap<>();
     private final Map<GroupConfiguration, GroupHealth> groupHealth = new IdentityHashMap<>();
+    private long groupHealthVersion;
 
     private enum GroupState { UNINITIALIZED, HEALTHY, PARTIAL, FAILED }
     private record GroupHealth(GroupState state, Instant lastAttempt, Instant lastSuccessfulPdu, int validSamples) { }
@@ -151,8 +162,23 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         this.setTarget = this.target.duplicate();
         this.setTarget.setRetries(device.getSetRetries());
         this.setTarget.setTimeout(device.getSetTimeout());
+        int groupCount = Math.max(1, device.getDeviceConfiguration().getGroupConfigurationList().size());
+        int pollThreads = Math.min(2, groupCount);
+        this.pollWorkers = new ThreadPoolExecutor(pollThreads, pollThreads, 0, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(groupCount), workerFactory("SNMP Device " + device.getName() + " Poll"));
+        this.commandWorker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<>(), workerFactory("SNMP Device " + device.getName() + " SET"));
         this.deviceTimer = new Timer("SNMP Device " + getName() + " Timer Service", true);
         resetGroupHealth();
+    }
+
+    private static ThreadFactory workerFactory(String name) {
+        AtomicInteger sequence = new AtomicInteger();
+        return task -> {
+            Thread worker = new Thread(task, name + " " + sequence.incrementAndGet());
+            worker.setDaemon(true);
+            return worker;
+        };
     }
 
     private static Address prepareDevice(SnmpDevice device, IProcessingModel processingModel) {
@@ -219,7 +245,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             this.connection = new Snmp(transport);
             transport.listen();
             for(GroupConfiguration gc : device.getDeviceConfiguration().getGroupConfigurationList()) {
-                TimerTask task = buildTimerTask(gc);
+                TimerTask task = buildScheduledPollingTask(gc);
                 this.pollingTasks.add(task);
                 this.deviceTimer.schedule(task, 0, gc.getPollingTime());
             }
@@ -243,6 +269,37 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             updateConnectionStatus(TransportConnectionStatus.ERROR);
             updateAlarmState(AlarmState.ERROR);
         }
+    }
+
+    private TimerTask buildScheduledPollingTask(GroupConfiguration group) {
+        TimerTask poll = buildTimerTask(group);
+        Snmp session = connection;
+        AtomicBoolean pending = new AtomicBoolean();
+        return new TimerTask() {
+            @Override
+            public void run() {
+                if (!pending.compareAndSet(false, true)) {
+                    return;
+                }
+                try {
+                    pollWorkers.execute(() -> {
+                        try {
+                            poll.run();
+                        } finally {
+                            pending.set(false);
+                        }
+                    });
+                } catch (RejectedExecutionException e) {
+                    pending.set(false);
+                    LOG.log(Level.WARNING, "SNMP polling work rejected for group " + group.getName(), e);
+                    try {
+                        reportPollFailure(session, group);
+                    } catch (RuntimeException reportFailure) {
+                        LOG.log(Level.SEVERE, "Cannot report rejected SNMP polling work for " + group.getName(), reportFailure);
+                    }
+                }
+            }
+        };
     }
 
     private TimerTask buildTimerTask(GroupConfiguration group) {
@@ -324,22 +381,35 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
 
     private synchronized void resetGroupHealth() {
         groupHealth.clear();
+        ++groupHealthVersion;
         for (GroupConfiguration group : device.getDeviceConfiguration().getGroupConfigurationList()) {
             groupHealth.put(group, new GroupHealth(GroupState.UNINITIALIZED, null, null, 0));
         }
     }
 
     private void updateGroupHealth(GroupConfiguration group, GroupState state, int samples, boolean successfulPdu) {
-        AlarmState aggregate;
         synchronized (this) {
             GroupHealth previous = groupHealth.getOrDefault(group, new GroupHealth(GroupState.UNINITIALIZED, null, null, 0));
             groupHealth.put(group, new GroupHealth(state, previous.lastAttempt(),
                     successfulPdu ? Instant.now() : previous.lastSuccessfulPdu(), samples));
-            boolean failed = groupHealth.values().stream().anyMatch(h -> h.state() == GroupState.FAILED || h.state() == GroupState.PARTIAL);
-            boolean uninitialized = groupHealth.values().stream().anyMatch(h -> h.state() == GroupState.UNINITIALIZED);
-            aggregate = failed ? AlarmState.ALARM : uninitialized ? AlarmState.NOT_CHECKED : AlarmState.NOMINAL;
+            ++groupHealthVersion;
         }
-        updateAlarmState(aggregate);
+        for (;;) {
+            AlarmState aggregate;
+            long version;
+            synchronized (this) {
+                version = groupHealthVersion;
+                boolean failed = groupHealth.values().stream().anyMatch(h -> h.state() == GroupState.FAILED || h.state() == GroupState.PARTIAL);
+                boolean uninitialized = groupHealth.values().stream().anyMatch(h -> h.state() == GroupState.UNINITIALIZED);
+                aggregate = failed ? AlarmState.ALARM : uninitialized ? AlarmState.NOT_CHECKED : AlarmState.NOMINAL;
+            }
+            updateAlarmState(aggregate);
+            synchronized (this) {
+                if (version == groupHealthVersion) {
+                    return;
+                }
+            }
+        }
     }
 
     private void distributeRawData(ResponseEvent<?> responseEvent, Instant generationTime, GroupConfiguration group) {
@@ -369,9 +439,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     }
 
     private ResponseEvent<?> sendRequest(Snmp theConnection, PDU request, Target<Address> requestTarget) throws IOException {
-        synchronized (theConnection) {
-            return theConnection.send(request, requestTarget);
-        }
+        return theConnection.send(request, requestTarget.duplicate());
     }
 
     @Override
@@ -400,6 +468,8 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             if (disposing) {
                 disposed = true;
                 deviceTimer.cancel();
+                pollWorkers.shutdown();
+                commandWorker.shutdown();
             }
             oldConnection = connection;
             for (CommandTask command : commands.values()) {
@@ -448,6 +518,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             updateConnectionStatus(TransportConnectionStatus.IDLE);
             synchronized (this) {
                 groupHealth.clear();
+                ++groupHealthVersion;
             }
             updateAlarmState(AlarmState.NOT_APPLICABLE);
         } finally {
@@ -537,8 +608,8 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         CommandTask task = new CommandTask(key, activityInvocation, connection);
         commands.put(key, task);
         try {
-            this.deviceTimer.schedule(task, 0);
-        } catch (IllegalStateException e) {
+            this.commandWorker.execute(task);
+        } catch (RejectedExecutionException e) {
             commands.remove(key);
             throw new ActivityHandlingException("SNMP scheduler is not accepting activities for " + getName(), e);
         }

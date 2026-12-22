@@ -22,11 +22,10 @@ import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Timer;
-import java.util.TimerTask;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -65,13 +64,13 @@ class SnmpSessionCommandTest {
             connection.setAccessible(true);
             connection.set(connector, new Snmp());
             connector.open();
-            Field timerField = SnmpTransportConnector.class.getDeclaredField("deviceTimer");
-            timerField.setAccessible(true);
-            Timer timer = (Timer) timerField.get(connector);
-            timer.schedule(new TimerTask() { public void run() {
+            Field workerField = SnmpTransportConnector.class.getDeclaredField("commandWorker");
+            workerField.setAccessible(true);
+            ThreadPoolExecutor worker = (ThreadPoolExecutor) workerField.get(connector);
+            worker.execute(() -> {
                 blocked.countDown();
                 try { release.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-            }}, 0);
+            });
             assertTrue(blocked.await(5, TimeUnit.SECONDS));
             connector.executeActivity(new IActivityHandler.ActivityInvocation(new LongUniqueId(1), 1, Instant.now(),
                     SystemEntityPath.fromString("TEST.SET"), "SET", Map.of("OID", "1.3.6.1.2.1.1.1.0", "Value", 1), Map.of(), "test", "test"));
@@ -83,7 +82,7 @@ class SnmpSessionCommandTest {
                 }
             });
             connector.open();
-            timer.schedule(new TimerTask() { public void run() { drained.countDown(); } }, 0);
+            worker.execute(drained::countDown);
             release.countDown();
             assertTrue(drained.await(5, TimeUnit.SECONDS));
             assertEquals(0, sends.get());
