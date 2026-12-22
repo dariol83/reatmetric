@@ -105,6 +105,7 @@ public class BasicComputerDriverGenerator {
     }
 
     private void finalise() throws IOException {
+        snmpDeviceConfiguration.getGroupConfigurationList().removeIf(group -> group.getOidEntryList().isEmpty());
         File modelFile = new File(pathPrefix.replace(".", "_") + "_" + "model.xml");
         if(!modelFile.exists()) {
             modelFile.createNewFile();

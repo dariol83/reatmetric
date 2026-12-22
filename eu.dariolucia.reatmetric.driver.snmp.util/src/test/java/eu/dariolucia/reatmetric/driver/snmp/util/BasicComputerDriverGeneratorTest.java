@@ -5,6 +5,7 @@ import eu.dariolucia.reatmetric.api.processing.IProcessingModel;
 import eu.dariolucia.reatmetric.api.processing.input.ParameterSample;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.GroupConfiguration;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.OidEntry;
+import eu.dariolucia.reatmetric.driver.snmp.configuration.OidEntryType;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDevice;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDeviceConfiguration;
 import eu.dariolucia.reatmetric.processing.definition.ParameterProcessingDefinition;
@@ -21,15 +22,56 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Verifies that outgoing interface discards and errors produce distinct generated mappings. */
 class BasicComputerDriverGeneratorTest {
+    @Test
+    void omitsEmptyPollingGroupsFromGeneratedConfiguration() throws Exception {
+        BasicComputerDriverGenerator generator = new BasicComputerDriverGenerator();
+        ProcessingDefinition model = new ProcessingDefinition();
+        model.setPathPrefix("TEST.");
+        Field modelField = BasicComputerDriverGenerator.class.getDeclaredField("processingDefinition");
+        modelField.setAccessible(true);
+        modelField.set(generator, model);
+        GroupConfiguration empty = new GroupConfiguration();
+        empty.setName("empty");
+        GroupConfiguration valid = new GroupConfiguration();
+        valid.setName("valid");
+        valid.getOidEntryList().add(new OidEntry("1.3.6.1.1", "Value", OidEntryType.INTEGER));
+        SnmpDeviceConfiguration device = new SnmpDeviceConfiguration();
+        device.getGroupConfigurationList().addAll(List.of(empty, valid));
+        Field deviceField = BasicComputerDriverGenerator.class.getDeclaredField("snmpDeviceConfiguration");
+        deviceField.setAccessible(true);
+        deviceField.set(generator, device);
+        Path prefix = Path.of("target", "snmp-empty-" + UUID.randomUUID());
+        Files.createDirectories(prefix.getParent());
+        Field pathField = BasicComputerDriverGenerator.class.getDeclaredField("pathPrefix");
+        pathField.setAccessible(true);
+        pathField.set(generator, prefix.toString());
+        Path modelFile = Path.of(prefix + "_model.xml"), deviceFile = Path.of(prefix + "_device.xml");
+        try {
+            Method finish = BasicComputerDriverGenerator.class.getDeclaredMethod("finalise");
+            finish.setAccessible(true);
+            finish.invoke(generator);
+            try (var input = Files.newInputStream(deviceFile)) {
+                SnmpDeviceConfiguration generated = SnmpDeviceConfiguration.load(input);
+                assertEquals(List.of("valid"), generated.getGroupConfigurationList().stream().map(GroupConfiguration::getName).toList());
+            }
+        } finally {
+            Files.deleteIfExists(modelFile);
+            Files.deleteIfExists(deviceFile);
+        }
+    }
+
     @Test
     void generatesAndMapsDistinctOutgoingCounters() throws Exception {
         BasicComputerDriverGenerator generator = new BasicComputerDriverGenerator();
