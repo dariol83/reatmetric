@@ -10,6 +10,7 @@ import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDevice;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDeviceConfiguration;
 import eu.dariolucia.reatmetric.processing.definition.ParameterProcessingDefinition;
 import eu.dariolucia.reatmetric.processing.definition.ProcessingDefinition;
+import eu.dariolucia.reatmetric.processing.definition.EnumCalibration;
 import org.junit.jupiter.api.Test;
 import org.snmp4j.PDU;
 import org.snmp4j.event.ResponseEvent;
@@ -34,6 +35,61 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Verifies that outgoing interface discards and errors produce distinct generated mappings. */
 class BasicComputerDriverGeneratorTest {
+    /** Host resources use raw TimeTicks, KBytes and allocation-unit metadata. */
+    @Test
+    void generatesRawHostResourcesUnits() throws Exception {
+        BasicComputerDriverGenerator generator = new BasicComputerDriverGenerator();
+        Field prefix = BasicComputerDriverGenerator.class.getDeclaredField("pathPrefix");
+        prefix.setAccessible(true);
+        prefix.set(generator, "TEST");
+        Method initialise = BasicComputerDriverGenerator.class.getDeclaredMethod("initialise", String.class);
+        initialise.setAccessible(true);
+        initialise.invoke(generator, "device");
+        Method system = BasicComputerDriverGenerator.class.getDeclaredMethod("processSystem", org.snmp4j.CommunityTarget.class);
+        system.setAccessible(true);
+        system.invoke(generator, new Object[]{null});
+        Method storage = BasicComputerDriverGenerator.class.getDeclaredMethod("processStorageColumns", GroupConfiguration.class, VariableBinding[].class);
+        storage.setAccessible(true);
+        storage.invoke(generator, new GroupConfiguration(), new VariableBinding[]{
+                new VariableBinding(new OID("1.3.6.1.2.1.25.2.3.1.4.1"), new org.snmp4j.smi.Integer32(512)),
+                new VariableBinding(new OID("1.3.6.1.2.1.25.2.3.1.5.1"), new org.snmp4j.smi.Integer32(4096)),
+                new VariableBinding(new OID("1.3.6.1.2.1.25.2.3.1.6.1"), new org.snmp4j.smi.Integer32(2048))});
+        Field modelField = BasicComputerDriverGenerator.class.getDeclaredField("processingDefinition");
+        modelField.setAccessible(true);
+        ProcessingDefinition model = (ProcessingDefinition) modelField.get(generator);
+        Map<String, ParameterProcessingDefinition> definitions = model.getParameterDefinitions().stream()
+                .collect(Collectors.toMap(ParameterProcessingDefinition::getLocation, d -> d));
+        assertEquals("centiseconds", definitions.get("System.Uptime").getUnit());
+        assertEquals("KBytes", definitions.get("System.Memory").getUnit());
+        assertEquals("bytes/allocation unit", definitions.get("Storage1.Allocation_Unit").getUnit());
+        assertEquals("allocation units", definitions.get("Storage1.Storage_Size").getUnit());
+        assertEquals("allocation units", definitions.get("Storage1.Storage_Used").getUnit());
+    }
+
+    /** IF-MIB status enumerations and error counters retain their specified semantics. */
+    @Test
+    void generatesInterfaceStatusAndCounterSemantics() throws Exception {
+        BasicComputerDriverGenerator generator = new BasicComputerDriverGenerator();
+        ProcessingDefinition model = new ProcessingDefinition();
+        Field modelField = BasicComputerDriverGenerator.class.getDeclaredField("processingDefinition");
+        modelField.setAccessible(true);
+        modelField.set(generator, model);
+        GroupConfiguration group = new GroupConfiguration();
+        Method process = BasicComputerDriverGenerator.class.getDeclaredMethod("processNetworkColumns", GroupConfiguration.class, VariableBinding[].class);
+        process.setAccessible(true);
+        process.invoke(generator, group, new VariableBinding[]{
+                new VariableBinding(new OID("1.3.6.1.2.1.2.2.1.7.7"), new org.snmp4j.smi.Integer32(2)),
+                new VariableBinding(new OID("1.3.6.1.2.1.2.2.1.8.7"), new org.snmp4j.smi.Integer32(2)),
+                new VariableBinding(new OID("1.3.6.1.2.1.2.2.1.13.7"), new Counter32(1))});
+        Map<String, ParameterProcessingDefinition> definitions = model.getParameterDefinitions().stream()
+                .collect(Collectors.toMap(ParameterProcessingDefinition::getLocation, d -> d));
+        assertEquals("count", definitions.get("Network7.In_Discards").getUnit());
+        EnumCalibration admin = (EnumCalibration) definitions.get("Network7.Admin_Status").getCalibrations().getFirst();
+        EnumCalibration oper = (EnumCalibration) definitions.get("Network7.Operational_Status").getCalibrations().getFirst();
+        assertEquals("Down", admin.getPoints().stream().filter(p -> p.getInput() == 2).findFirst().orElseThrow().getValue());
+        assertEquals(7, oper.getPoints().size());
+    }
+
     @Test
     void omitsEmptyPollingGroupsFromGeneratedConfiguration() throws Exception {
         BasicComputerDriverGenerator generator = new BasicComputerDriverGenerator();

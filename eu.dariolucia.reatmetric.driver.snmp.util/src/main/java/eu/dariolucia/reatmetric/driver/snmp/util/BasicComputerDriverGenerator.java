@@ -177,26 +177,31 @@ public class BasicComputerDriverGenerator {
                 System.err.println("Error event when parsing storage block");
                 continue;
             }
-            for (VariableBinding vb : event.getColumns()) {
-                OID key = vb.getOid();
-                int storageNb = key.get(key.size() - 1);
-                // Get the idx
-                if (key.startsWith(storageTypeOID)) {
-                    // Type
-                    addParameter(gc, groupName + storageNb, "Type", OidEntryType.OID, key, null, storageTypeCalibration());
-                } else if (key.startsWith(storageDescrOID)) {
-                    // Description
-                    addParameter(gc, groupName + storageNb, "Description", OidEntryType.STRING, key);
-                } else if (key.startsWith(storageAllocUnitOID)) {
-                    // Allocation Unit
-                    addParameter(gc, groupName + storageNb, "Allocation_Unit", OidEntryType.LONG, key);
-                } else if (key.startsWith(storageSizeOID)) {
-                    // Storage size
-                    addParameter(gc, groupName + storageNb, "Storage_Size", OidEntryType.LONG, key, "bytes");
-                } else if (key.startsWith(storageUsedOID)) {
-                    // Storage used
-                    addParameter(gc, groupName + storageNb, "Storage_Used", OidEntryType.LONG, key, "bytes");
-                }
+            processStorageColumns(gc, event.getColumns());
+        }
+    }
+
+    private void processStorageColumns(GroupConfiguration gc, VariableBinding[] columns) {
+        String groupName = "Storage";
+        for (VariableBinding vb : columns) {
+            OID key = vb.getOid();
+            int storageNb = key.get(key.size() - 1);
+            // Get the idx
+            if (key.startsWith(storageTypeOID)) {
+                // Type
+                addParameter(gc, groupName + storageNb, "Type", OidEntryType.OID, key, null, storageTypeCalibration());
+            } else if (key.startsWith(storageDescrOID)) {
+                // Description
+                addParameter(gc, groupName + storageNb, "Description", OidEntryType.STRING, key);
+            } else if (key.startsWith(storageAllocUnitOID)) {
+                // Allocation Unit
+                addParameter(gc, groupName + storageNb, "Allocation_Unit", OidEntryType.LONG, key, "bytes/allocation unit");
+            } else if (key.startsWith(storageSizeOID)) {
+                // Storage size
+                addParameter(gc, groupName + storageNb, "Storage_Size", OidEntryType.LONG, key, "allocation units");
+            } else if (key.startsWith(storageUsedOID)) {
+                // Storage used
+                addParameter(gc, groupName + storageNb, "Storage_Used", OidEntryType.LONG, key, "allocation units");
             }
         }
     }
@@ -281,17 +286,17 @@ public class BasicComputerDriverGenerator {
             } else if (key.startsWith(interfaceTypeOID)) {
                 addParameter(gc, groupName + networkNb, "Type", OidEntryType.INTEGER, key, null, interfaceTypeCalibration());
             } else if (key.startsWith(interfaceAdminOID)) {
-                addParameter(gc, groupName + networkNb, "Admin_Status", OidEntryType.INTEGER, key, null, networkStatusCalibration()); // 0: down; 1: up
+                addParameter(gc, groupName + networkNb, "Admin_Status", OidEntryType.INTEGER, key, null, networkStatusCalibration(false));
             } else if (key.startsWith(interfaceOperOID)) {
-                addParameter(gc, groupName + networkNb, "Operational_Status", OidEntryType.INTEGER, key, null, networkStatusCalibration());  // 0: down; 1: up
+                addParameter(gc, groupName + networkNb, "Operational_Status", OidEntryType.INTEGER, key, null, networkStatusCalibration(true));
             } else if (key.startsWith(interfaceInOctOID)) {
                 addParameter(gc, groupName + networkNb, "In_Octets", OidEntryType.LONG, key, "bytes");
             } else if (key.startsWith(interfaceInErrorsOID)) {
-                addParameter(gc, groupName + networkNb, "In_Errors", OidEntryType.LONG, key, "bytes");
+                addParameter(gc, groupName + networkNb, "In_Errors", OidEntryType.LONG, key, "count");
             } else if (key.startsWith(interfaceInDiscardOID)) {
-                addParameter(gc, groupName + networkNb, "In_Discards", OidEntryType.LONG, key, "bytes");
+                addParameter(gc, groupName + networkNb, "In_Discards", OidEntryType.LONG, key, "count");
             } else if (key.startsWith(interfaceInUnknownOID)) {
-                addParameter(gc, groupName + networkNb, "In_Unknown", OidEntryType.LONG, key, "bytes");
+                addParameter(gc, groupName + networkNb, "In_Unknown", OidEntryType.LONG, key, "count");
             } else if (key.startsWith(interfaceOutOctOID)) {
                 addParameter(gc, groupName + networkNb, "Out_Octets", OidEntryType.LONG, key, "bytes");
             } else if (key.startsWith(interfaceOutDiscardsOID)) {
@@ -342,13 +347,20 @@ public class BasicComputerDriverGenerator {
         return calibration;
     }
 
-    private static EnumCalibration networkStatusCalibration() {
+    private static EnumCalibration networkStatusCalibration(boolean operational) {
         EnumCalibration calibration = new EnumCalibration();
         calibration.setDefaultValue("Unknown");
         calibration.setApplicability(null);
         calibration.setPoints(new LinkedList<>());
-        calibration.getPoints().add(new EnumCalibrationPoint(0, "Down"));
         calibration.getPoints().add(new EnumCalibrationPoint(1, "Up"));
+        calibration.getPoints().add(new EnumCalibrationPoint(2, "Down"));
+        calibration.getPoints().add(new EnumCalibrationPoint(3, "Testing"));
+        if (operational) {
+            calibration.getPoints().add(new EnumCalibrationPoint(4, "Unknown"));
+            calibration.getPoints().add(new EnumCalibrationPoint(5, "Dormant"));
+            calibration.getPoints().add(new EnumCalibrationPoint(6, "Not Present"));
+            calibration.getPoints().add(new EnumCalibrationPoint(7, "Lower Layer Down"));
+        }
         return calibration;
     }
 
@@ -412,13 +424,13 @@ public class BasicComputerDriverGenerator {
         gc.setPollingTime(60000); // Once per minute
         this.snmpDeviceConfiguration.getGroupConfigurationList().add(gc);
 
-        addParameter(gc, groupName, "Uptime", OidEntryType.LONG, systemUptimeOID, "seconds");
+        addParameter(gc, groupName, "Uptime", OidEntryType.LONG, systemUptimeOID, "centiseconds");
         addParameter(gc, groupName, "Date", OidEntryType.STRING, systemDateOID, null);
         addParameter(gc, groupName, "Nb_Users", OidEntryType.LONG, numUsersOID, null);
         addParameter(gc, groupName, "Description", OidEntryType.STRING, systemDescrOID, null);
         addParameter(gc, groupName, "Name", OidEntryType.STRING, systemNameOID, null);
         addWritableParameter(gc, groupName, "Contact", OidEntryType.STRING, contactNameOID, null);
-        addParameter(gc, groupName, "Memory", OidEntryType.LONG, memorySizeOID, "bytes");
+        addParameter(gc, groupName, "Memory", OidEntryType.LONG, memorySizeOID, "KBytes");
     }
 
     private ParameterProcessingDefinition addWritableParameter(GroupConfiguration gc, String groupName, String name, OidEntryType oidType, OID oid, String unit) {
