@@ -113,7 +113,11 @@ class SnmpTimerIsolationTest {
                             SystemEntityPath.fromString("TEST.SET"), "SET",
                             Map.of("OID", "1.3.6.1.2.1.1.1.0", "Value", 1), Map.of(), "test", "test")));
         } finally {
-            connector.dispose();
+            if (failActivity) {
+                assertThrows(IllegalStateException.class, connector::dispose);
+            } else {
+                connector.dispose();
+            }
         }
     }
 }

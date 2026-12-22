@@ -77,6 +77,51 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private final ThreadLocal<Integer> callbackDepth = ThreadLocal.withInitial(() -> 0);
 
     private final List<TimerTask> pollingTasks = new LinkedList<>();
+    private final Map<ActivityKey, CommandTask> commands = new LinkedHashMap<>();
+
+    private record ActivityKey(int activityId, IUniqueId occurrenceId) { }
+
+    private final class CommandTask extends TimerTask {
+        private final ActivityKey key;
+        private final IActivityHandler.ActivityInvocation invocation;
+        private final Snmp session;
+        private boolean running;
+        private boolean cancelled;
+        private boolean releaseReported;
+        private RuntimeException dispatchFailure;
+
+        private CommandTask(ActivityKey key, IActivityHandler.ActivityInvocation invocation, Snmp session) {
+            this.key = key;
+            this.invocation = invocation;
+            this.session = session;
+        }
+
+        @Override
+        public void run() {
+            synchronized (SnmpTransportConnector.this) {
+                if (cancelled || !beginCallback(session)) {
+                    return;
+                }
+                running = true;
+            }
+            try {
+                dispatchActivity(invocation, session);
+            } catch (RuntimeException e) {
+                LOG.log(Level.SEVERE, "SNMP activity task failed for " + invocation.getPath(), e);
+                synchronized (SnmpTransportConnector.this) {
+                    dispatchFailure = e;
+                    running = false;
+                }
+            } finally {
+                synchronized (SnmpTransportConnector.this) {
+                    if (dispatchFailure == null) {
+                        commands.remove(key, this);
+                    }
+                }
+                endCallback();
+            }
+        }
+    }
 
     protected SnmpTransportConnector(String driverName, SnmpDevice device, IRawDataBroker rawDataBroker, IProcessingModel processingModel) {
         super(device.getName(), "");
@@ -257,6 +302,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             throw new IllegalStateException("Cannot stop an SNMP connector from its own callback");
         }
         Snmp oldConnection;
+        List<CommandTask> cancelledCommands = new ArrayList<>();
         synchronized (this) {
             while (closing) {
                 if (stoppingThread == Thread.currentThread()) {
@@ -269,7 +315,14 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 deviceTimer.cancel();
             }
             oldConnection = connection;
-            if (oldConnection == null) {
+            for (CommandTask command : commands.values()) {
+                if (!command.running) {
+                    command.cancelled = true;
+                    command.cancel();
+                    cancelledCommands.add(command);
+                }
+            }
+            if (oldConnection == null && cancelledCommands.isEmpty()) {
                 return;
             }
             closing = true;
@@ -279,22 +332,32 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             pollingTasks.clear();
             deviceTimer.purge();
         }
-        updateConnectionStatus(TransportConnectionStatus.DISCONNECTING);
-        RuntimeException closeFailure = null;
-        try {
-            oldConnection.close();
-        } catch (IOException ex) {
-            LOG.log(Level.WARNING, "Cannot close SNMP session for " + getName(), ex);
-            closeFailure = new UncheckedIOException(ex);
-        } catch (RuntimeException ex) {
-            closeFailure = ex;
+        RuntimeException failure = null;
+        if (oldConnection != null) {
+            updateConnectionStatus(TransportConnectionStatus.DISCONNECTING);
+            try {
+                oldConnection.close();
+            } catch (IOException ex) {
+                LOG.log(Level.WARNING, "Cannot close SNMP session for " + getName(), ex);
+                failure = new UncheckedIOException(ex);
+            } catch (RuntimeException ex) {
+                failure = ex;
+            }
         }
         try {
+            failure = reportCancelledCommands(cancelledCommands, failure);
+            List<CommandTask> failedInFlight = new ArrayList<>();
             synchronized (this) {
                 while (activeCallbacks != 0) {
                     waitForLifecycleChange();
                 }
+                for (CommandTask command : commands.values()) {
+                    if (command.dispatchFailure != null && !cancelledCommands.contains(command)) {
+                        failedInFlight.add(command);
+                    }
+                }
             }
+            failure = reportCancelledCommands(failedInFlight, failure);
             updateConnectionStatus(TransportConnectionStatus.IDLE);
             updateAlarmState(AlarmState.NOMINAL);
         } finally {
@@ -304,8 +367,44 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 notifyAll();
             }
         }
-        if (closeFailure != null) {
-            throw closeFailure;
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    private RuntimeException reportCancelledCommands(List<CommandTask> cancelledCommands, RuntimeException failure) {
+        for (CommandTask command : cancelledCommands) {
+            try {
+                reportCancelledCommand(command);
+            } catch (RuntimeException e) {
+                LOG.log(Level.SEVERE, "Cannot report cancellation for SNMP activity " + command.key, e);
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
+        }
+        return failure;
+    }
+
+    private void reportCancelledCommand(CommandTask command) {
+        if (command.dispatchFailure != null) {
+            throw new IllegalStateException("SNMP activity progress failed; its outcome requires reconciliation for " + command.key,
+                    command.dispatchFailure);
+        }
+        Instant time = Instant.now();
+        if (!command.releaseReported) {
+            reportActivityState(command.key.activityId(), command.key.occurrenceId(), time,
+                    ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME,
+                    ActivityReportState.PENDING, ActivityOccurrenceState.TRANSMISSION);
+            command.releaseReported = true;
+        }
+        reportActivityState(command.key.activityId(), command.key.occurrenceId(), Instant.now(),
+                ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME,
+                ActivityReportState.FATAL, ActivityOccurrenceState.RELEASE);
+        synchronized (this) {
+            commands.remove(command.key, command);
         }
     }
 
@@ -333,7 +432,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         if(device.getSetCommandConfiguration() == null) {
             throw new ActivityHandlingException("No device set-command configuration provided, connector " + getName() + " cannot forward");
         }
-        if(connection == null || getConnectionStatus() != TransportConnectionStatus.OPEN) {
+        if(connection == null || closing || disposed || getConnectionStatus() != TransportConnectionStatus.OPEN) {
             throw new ActivityHandlingException("Connector " + getName() + " not started");
         }
         if(!activityInvocation.getPath().asString().equals(device.getSetCommandConfiguration().getPath())) {
@@ -341,20 +440,16 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     "but the device configuration set command is specified as " + device.getSetCommandConfiguration().getPath() + ": activity occurrence cannot be " +
                     "processed by this connector");
         }
-        // OK, forward in separate task, use timer, one-off
-        Snmp admittedConnection = connection;
+        ActivityKey key = new ActivityKey(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId());
+        if (commands.containsKey(key)) {
+            throw new ActivityHandlingException("Activity occurrence is already queued or executing on " + getName());
+        }
+        CommandTask task = new CommandTask(key, activityInvocation, connection);
+        commands.put(key, task);
         try {
-            this.deviceTimer.schedule(new TimerTask() {
-                @Override
-                public void run() {
-                    try {
-                        dispatchActivity(activityInvocation, admittedConnection);
-                    } catch (RuntimeException e) {
-                        LOG.log(Level.SEVERE, "SNMP activity task failed for " + activityInvocation.getPath(), e);
-                    }
-                }
-            }, 0);
+            this.deviceTimer.schedule(task, 0);
         } catch (IllegalStateException e) {
+            commands.remove(key);
             throw new ActivityHandlingException("SNMP scheduler is not accepting activities for " + getName(), e);
         }
     }

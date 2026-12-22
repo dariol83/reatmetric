@@ -167,6 +167,8 @@ The driver selects a TCP or UDP SNMP4J transport according to the connection-str
 
 Queued SET commands are bound to the session on which they were admitted. A command that reaches dispatch after that session is replaced fails release instead of being sent on the new session.
 
-Disconnect and disposal invalidate the session before closing it. Results from older poll sessions are discarded, and shutdown waits for active callbacks and in-flight SET processing to finish before completing. A blocked downstream callback can therefore delay shutdown. Pending SET cancellation is addressed separately.
+Disconnect and disposal invalidate the session before closing it. Results from older poll sessions are discarded, and shutdown waits for active callbacks and in-flight SET processing to finish before completing. A blocked downstream callback can therefore delay shutdown.
 
 Polling and SET tasks isolate unexpected runtime failures so that another group's scheduled work can continue. A scheduler that is no longer accepting tasks rejects new SET activities explicitly. If the processing model itself cannot accept a progress report, the failure is logged and a terminal report cannot be guaranteed.
+
+Queued SETs are cancelled on disconnect or disposal and receive terminal release failure before shutdown completes. A failure to submit cancellation progress is surfaced and the connector retains the outstanding report for a later disposal retry. If a running activity encounters a progress-report failure, its outcome requires reconciliation. An exception from the processing model does not establish whether the model accepted a report.
