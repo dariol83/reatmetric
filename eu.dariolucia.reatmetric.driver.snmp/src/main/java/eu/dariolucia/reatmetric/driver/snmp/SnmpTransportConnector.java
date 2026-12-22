@@ -49,6 +49,7 @@ import org.snmp4j.transport.DefaultUdpTransportMapping;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.ObjectOutputStream;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.rmi.RemoteException;
@@ -69,6 +70,11 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private final Timer deviceTimer;
     private final CommunityTarget<Address> target;
     private volatile Snmp connection;
+    private boolean closing;
+    private boolean disposed;
+    private Thread stoppingThread;
+    private int activeCallbacks;
+    private final ThreadLocal<Integer> callbackDepth = ThreadLocal.withInitial(() -> 0);
 
     private final List<TimerTask> pollingTasks = new LinkedList<>();
 
@@ -101,7 +107,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
 
     @Override
     protected synchronized void doConnect() {
-        if(this.connection != null) {
+        if(this.connection != null || closing || disposed) {
             return;
         }
         updateAlarmState(AlarmState.NOT_APPLICABLE);
@@ -135,52 +141,60 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     }
 
     private TimerTask buildTimerTask(GroupConfiguration group) {
+        Snmp scheduledConnection = connection;
         return new TimerTask() {
             @Override
             public void run() {
-                Snmp theConnection = null;
+                Snmp theConnection;
                 synchronized (SnmpTransportConnector.this) {
-                    theConnection = connection;
-                    if (theConnection == null) {
-                        // This is weird, do nothing
-                        LOG.log(Level.WARNING, "SNMP Polling Task for group " + group.getName() + " started but no connection is available");
+                    theConnection = scheduledConnection;
+                    if (theConnection == null || connection != theConnection || closing || disposed) {
                         return;
                     }
                 }
                 PDU request = group.preparePollRequest();
                 try {
                     ResponseEvent<?> responseEvent = sendRequest(theConnection, request);
-                    if ((responseEvent != null) && (responseEvent.getResponse() != null)) {
-                        Instant generationTime = Instant.now();
-                        distributeRawData(responseEvent, generationTime, group);
-                        PDU response = responseEvent.getResponse();
-                        if (response.getType() != PDU.RESPONSE || response.getErrorStatus() != PDU.noError
-                                || response.getErrorIndex() != 0) {
-                            int index = response.getErrorIndex();
-                            String oid = index > 0 && index <= request.size() ? request.get(index - 1).getOid().toString() : "unknown";
-                            LOG.warning("SNMP GET failed or returned an invalid response for group " + group.getName()
-                                    + ": status=" + response.getErrorStatus() + ", index=" + index + ", OID=" + oid);
-                            updateAlarmState(AlarmState.ALARM);
-                            return;
-                        }
-                        List<ParameterSample> parameterSamples = group.mapResponse(device, responseEvent, generationTime);
-                        injectSamples(parameterSamples);
-                        updateAlarmState(AlarmState.NOMINAL);
-                    } else {
-                        if(LOG.isLoggable(Level.WARNING)) {
-                            LOG.log(Level.WARNING, "Response from endpoint " + device.getConnectionString() + " not received/null for group " + group.getName(), new Object[] { device.getName() });
-                        }
-                        updateAlarmState(AlarmState.ALARM);
+                    if (!beginCallback(theConnection)) {
+                        return;
+                    }
+                    try {
+                        handlePollResponse(group, request, responseEvent);
+                    } finally {
+                        endCallback();
                     }
                 } catch (IOException e) {
                     LOG.log(Level.WARNING, "Request to endpoint " + device.getConnectionString() + " returned an exception for group " + group.getName() + ": " + e.getMessage(), e);
-                    updateAlarmState(AlarmState.ALARM);
+                    reportPollFailure(theConnection);
                 } catch (Exception e) {
                     LOG.log(Level.WARNING, "Request to endpoint " + device.getConnectionString() + " returned an unknown exception for group " + group.getName() + ": " + e.getMessage(), e);
-                    updateAlarmState(AlarmState.ALARM);
+                    reportPollFailure(theConnection);
                 }
             }
         };
+    }
+
+    private void handlePollResponse(GroupConfiguration group, PDU request, ResponseEvent<?> responseEvent) {
+        if (responseEvent == null || responseEvent.getResponse() == null) {
+            LOG.warning("Response from endpoint " + device.getConnectionString() + " not received for group " + group.getName());
+            updateAlarmState(AlarmState.ALARM);
+            return;
+        }
+        Instant generationTime = Instant.now();
+        distributeRawData(responseEvent, generationTime, group);
+        PDU response = responseEvent.getResponse();
+        if (response.getType() != PDU.RESPONSE || response.getErrorStatus() != PDU.noError
+                || response.getErrorIndex() != 0) {
+            int index = response.getErrorIndex();
+            String oid = index > 0 && index <= request.size() ? request.get(index - 1).getOid().toString() : "unknown";
+            LOG.warning("SNMP GET failed or returned an invalid response for group " + group.getName()
+                    + ": status=" + response.getErrorStatus() + ", index=" + index + ", OID=" + oid);
+            updateAlarmState(AlarmState.ALARM);
+            return;
+        }
+        List<ParameterSample> parameterSamples = group.mapResponse(device, responseEvent, generationTime);
+        injectSamples(parameterSamples);
+        updateAlarmState(AlarmState.NOMINAL);
     }
 
     private void distributeRawData(ResponseEvent<?> responseEvent, Instant generationTime, GroupConfiguration group) {
@@ -216,36 +230,85 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     }
 
     @Override
-    protected synchronized void doDisconnect() {
-        if(this.connection == null) {
-            return;
-        }
-        updateAlarmState(AlarmState.NOT_APPLICABLE);
-        updateConnectionStatus(TransportConnectionStatus.DISCONNECTING);
-        this.pollingTasks.forEach(TimerTask::cancel);
-        this.pollingTasks.clear();
-        try {
-            this.connection.close();
-        } catch (IOException ex) {
-            // Ignore
-        }
-        this.connection = null;
-        updateConnectionStatus(TransportConnectionStatus.IDLE);
-        updateAlarmState(AlarmState.NOMINAL);
+    protected void doDisconnect() {
+        stopSession(false);
     }
 
     @Override
-    protected synchronized void doDispose() {
-        this.deviceTimer.purge();
-        this.deviceTimer.cancel();
-        try {
-            if(this.connection != null) {
-                this.connection.close();
-            }
-        } catch (IOException ex) {
-            // Ignore
+    protected void doDispose() {
+        stopSession(true);
+    }
+
+    private void stopSession(boolean disposing) {
+        if (callbackDepth.get() != 0) {
+            throw new IllegalStateException("Cannot stop an SNMP connector from its own callback");
         }
-        this.connection = null;
+        Snmp oldConnection;
+        synchronized (this) {
+            while (closing) {
+                if (stoppingThread == Thread.currentThread()) {
+                    throw new IllegalStateException("Cannot recursively stop an SNMP connector");
+                }
+                waitForLifecycleChange();
+            }
+            if (disposing) {
+                disposed = true;
+                deviceTimer.cancel();
+            }
+            oldConnection = connection;
+            if (oldConnection == null) {
+                return;
+            }
+            closing = true;
+            stoppingThread = Thread.currentThread();
+            connection = null;
+            pollingTasks.forEach(TimerTask::cancel);
+            pollingTasks.clear();
+            deviceTimer.purge();
+        }
+        updateConnectionStatus(TransportConnectionStatus.DISCONNECTING);
+        RuntimeException closeFailure = null;
+        try {
+            oldConnection.close();
+        } catch (IOException ex) {
+            LOG.log(Level.WARNING, "Cannot close SNMP session for " + getName(), ex);
+            closeFailure = new UncheckedIOException(ex);
+        } catch (RuntimeException ex) {
+            closeFailure = ex;
+        }
+        try {
+            synchronized (this) {
+                while (activeCallbacks != 0) {
+                    waitForLifecycleChange();
+                }
+            }
+            updateConnectionStatus(TransportConnectionStatus.IDLE);
+            updateAlarmState(AlarmState.NOMINAL);
+        } finally {
+            synchronized (this) {
+                closing = false;
+                stoppingThread = null;
+                notifyAll();
+            }
+        }
+        if (closeFailure != null) {
+            throw closeFailure;
+        }
+    }
+
+    private void waitForLifecycleChange() {
+        boolean interrupted = false;
+        for (;;) {
+            try {
+                wait();
+                break;
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Override
@@ -275,23 +338,70 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         }, 0);
     }
 
+    private synchronized boolean beginCallback(Snmp session) {
+        if (session == null || closing || disposed || connection != session) {
+            return false;
+        }
+        ++activeCallbacks;
+        callbackDepth.set(callbackDepth.get() + 1);
+        return true;
+    }
+
+    private synchronized void endCallback() {
+        int depth = callbackDepth.get() - 1;
+        if (depth == 0) {
+            callbackDepth.remove();
+        } else {
+            callbackDepth.set(depth);
+        }
+        --activeCallbacks;
+        notifyAll();
+    }
+
+    private void reportPollFailure(Snmp session) {
+        if (beginCallback(session)) {
+            try {
+                updateAlarmState(AlarmState.ALARM);
+            } finally {
+                endCallback();
+            }
+        }
+    }
+
     private void dispatchActivity(IActivityHandler.ActivityInvocation activityInvocation, Snmp admittedConnection) {
+        if (!beginCallback(admittedConnection)) {
+            Instant time = Instant.now();
+            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+                    ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.PENDING,
+                    ActivityOccurrenceState.TRANSMISSION);
+            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+                    ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
+                    ActivityOccurrenceState.RELEASE);
+            return;
+        }
+        try {
+            dispatchActiveActivity(activityInvocation, admittedConnection);
+        } finally {
+            endCallback();
+        }
+    }
+
+    private void dispatchActiveActivity(IActivityHandler.ActivityInvocation activityInvocation, Snmp admittedConnection) {
         Instant time = Instant.now();
         // Notify attempt to dispatch
         reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
                 ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.PENDING,
                 ActivityOccurrenceState.TRANSMISSION);
         // Get the connection
-        Snmp theConnection = null;
+        Snmp theConnection;
         synchronized (SnmpTransportConnector.this) {
             theConnection = connection;
-            if (theConnection == null || theConnection != admittedConnection) {
-                // No connection, release failed
-                reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                        ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
-                        ActivityOccurrenceState.RELEASE);
-                return;
-            }
+        }
+        if (theConnection == null || theConnection != admittedConnection) {
+            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+                    ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
+                    ActivityOccurrenceState.RELEASE);
+            return;
         }
 
         PDU request = encodeSetRequest(activityInvocation);

@@ -166,3 +166,5 @@ SET requires a dotted numeric OID and a non-null value. Strings are encoded as o
 The driver selects a TCP or UDP SNMP4J transport according to the connection-string protocol. Other or invalid address types are rejected.
 
 Queued SET commands are bound to the session on which they were admitted. A command that reaches dispatch after that session is replaced fails release instead of being sent on the new session.
+
+Disconnect and disposal invalidate the session before closing it. Results from older poll sessions are discarded, and shutdown waits for active callbacks and in-flight SET processing to finish before completing. A blocked downstream callback can therefore delay shutdown. Pending SET cancellation is addressed separately.
