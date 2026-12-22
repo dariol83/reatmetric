@@ -918,9 +918,8 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     }
 
     private void dispatchActiveActivity(IActivityHandler.ActivityInvocation activityInvocation, Snmp admittedConnection) {
-        Instant time = Instant.now();
         // Notify attempt to dispatch
-        reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+        reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), Instant.now(),
                 ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.PENDING,
                 ActivityOccurrenceState.TRANSMISSION);
         // Get the connection
@@ -929,7 +928,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             theConnection = connection;
         }
         if (theConnection == null || theConnection != admittedConnection) {
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), Instant.now(),
                     ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
                     ActivityOccurrenceState.RELEASE, "NOT_SENT: admission session is no longer available");
             return;
@@ -938,15 +937,15 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         PDU request = encodeSetRequest(activityInvocation);
         if(request == null) {
             LOG.severe("Cannot encode SNMP SET for activity " + activityInvocation.getPath());
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), Instant.now(),
                     ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
                     ActivityOccurrenceState.RELEASE, "NOT_SENT: invalid SET arguments");
             return;
         }
-        reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+        reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), Instant.now(),
                 ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.OK,
                 ActivityOccurrenceState.EXECUTION);
-        reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+        reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), Instant.now(),
                 ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.PENDING,
                 ActivityOccurrenceState.EXECUTION);
         ResponseEvent<?> responseEvent;
@@ -956,19 +955,19 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             synchronized (this) {
                 ++expiredCommands;
             }
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), Instant.now(),
                     ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.FATAL,
                     ActivityOccurrenceState.EXECUTION, "NOT_SENT: SET expired before transmission");
             return;
         } catch (IOException | RuntimeException e) {
             LOG.log(Level.SEVERE, "SNMP SET transport failed for activity " + activityInvocation.getPath(), e);
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), Instant.now(),
                     ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.FATAL,
                     ActivityOccurrenceState.EXECUTION, "UNKNOWN: transport failed after SET was handed to SNMP; the operation may have been applied");
             return;
         }
         if (isSuccessfulSetResponse(request, responseEvent)) {
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), Instant.now(),
                     ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.OK,
                     ActivityOccurrenceState.VERIFICATION);
         } else {
@@ -988,7 +987,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                             + response.getErrorStatus() + ", index=" + index + ", OID=" + oid;
                 }
             }
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), Instant.now(),
                     ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.FATAL,
                     ActivityOccurrenceState.EXECUTION, outcome);
         }

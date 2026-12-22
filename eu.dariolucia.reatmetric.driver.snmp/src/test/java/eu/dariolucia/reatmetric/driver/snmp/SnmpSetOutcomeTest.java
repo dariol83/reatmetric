@@ -28,11 +28,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Verifies SET-specific retry policy and uncertain outcome reporting. */
 class SnmpSetOutcomeTest {
+    /** A timeout result is timestamped when the send returns, not when dispatch began. */
+    @Test
+    void resultTimestampReflectsSendCompletion() throws Exception {
+        Result result = dispatch(0, false);
+        assertFalse(result.last().getGenerationTime().isBefore(result.sendCompletion()));
+    }
     @Test
     void writeRetrySettingsAreOptionalXmlAttributes() throws Exception {
         String xml = """
@@ -119,12 +126,14 @@ class SnmpSetOutcomeTest {
         connector.prepare();
         AtomicInteger retries = new AtomicInteger(-1), sends = new AtomicInteger();
         AtomicLong timeout = new AtomicLong(-1);
+        AtomicReference<Instant> sendCompletion = new AtomicReference<>();
         try {
             Snmp session = new Snmp() {
                 @Override public <A extends Address> ResponseEvent<A> send(PDU request, Target<A> target) throws IOException {
                     sends.incrementAndGet();
                     retries.set(target.getRetries());
                     timeout.set(target.getTimeout());
+                    sendCompletion.set(Instant.now());
                     if (ioFailure) throw new IOException("synthetic loss");
                     if (status == 0) return null;
                     PDU response = new PDU();
@@ -147,11 +156,11 @@ class SnmpSetOutcomeTest {
             Method dispatch = SnmpTransportConnector.class.getDeclaredMethod("dispatchActivity", IActivityHandler.ActivityInvocation.class, Snmp.class);
             dispatch.setAccessible(true);
             dispatch.invoke(connector, invocation, session);
-            return new Result(retries.get(), timeout.get(), readRetries, sends.get(), reports.getLast());
+            return new Result(retries.get(), timeout.get(), readRetries, sends.get(), reports.getLast(), sendCompletion.get());
         } finally {
             connector.dispose();
         }
     }
 
-    private record Result(int retries, long timeout, int readRetries, int sends, ActivityProgress last) { }
+    private record Result(int retries, long timeout, int readRetries, int sends, ActivityProgress last, Instant sendCompletion) { }
 }

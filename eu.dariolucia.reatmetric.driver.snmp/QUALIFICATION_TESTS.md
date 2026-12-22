@@ -1,5 +1,7 @@
 # Qualification test results
 
+- 2026-12-22, RMSNMP-022: SnmpSetOutcomeTest reproduced a timeout result timestamp preceding send completion. SET progress now uses the report observation time; SnmpSetOutcomeTest and SnmpSetResponseTest passed offline on Java 25. Remote execution time remains unknown.
+
 - 2026-12-22, RMSNMP-027: SnmpStartupValidationTest reproduced acceptance of V3 at preflight. Unsupported V3 now fails validation with a clear diagnostic; the SNMP JUnit regression suite passed offline on Java 25. Live-agent interoperability was not tested.
 
 - 2026-12-22, RMSNMP-021: SnmpDriverTest reproduced a NullPointerException for a metadata-only record. Missing content and unexpected cached objects now yield an empty rendering or fall back to archived BER; 62 SNMP JUnit tests passed offline on Java 25. Cached and archived PDU rendering remains covered.
