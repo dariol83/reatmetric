@@ -463,8 +463,8 @@ class ActivityTest {
             //
             AwaitUtil.awaitAndVerify(5000, outList::size, 19); // Parameter data item only
 
-            // Stop and wait for other 6 seconds max
-            AwaitUtil.awaitAndVerify(5000, outList::size, 21); // Activity occurrence verification timeout + fail
+            // Allow extra time for the five-second verification timeout to be processed
+            AwaitUtil.awaitAndVerify(7000, outList::size, 21); // Activity occurrence verification timeout + fail
 
             state = (ActivityOccurrenceData) outList.get(outList.size() - 1);
             assertEquals("ACT3", state.getName());
