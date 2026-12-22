@@ -1,0 +1,14 @@
+# SNMP review implementation status
+
+The following findings are closed for implementation by the project owner:
+
+| Finding | Disposition |
+| --- | --- |
+| RMSNMP-016 | Complete. SNMPv1 reprobe frequency is an integration/configuration concern; no further driver change is required. |
+| RMSNMP-018 | Complete. Initial poll staggering is not critical and no further change is required. |
+| RMSNMP-026 | Complete. Profiling and representative workload benchmarking are a separate task. |
+
+Conditional capabilities and operating limitations are described in the
+driver's `Documentation.adoc` and the utility module's `README.md`. These
+implementation dispositions do not claim live-agent interoperability or
+production performance qualification.

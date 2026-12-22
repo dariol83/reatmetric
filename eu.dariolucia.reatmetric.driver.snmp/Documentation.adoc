@@ -215,3 +215,12 @@ As final note: it is important that the utility program has access to the device
 identify e.g. how many CPU parameters will have to create.
 
 For migration of previously generated outgoing-discard and error counters, see the SNMP utility module's Documentation.md.
+
+===== Conditional capabilities and limitations
+
+* Unsigned Counter64 values above Long.MAX_VALUE cannot be represented by the LONG mapping and are rejected.
+* SET readback is not provided. An UNKNOWN result requires independent verification of device state before retrying.
+* The raw-data renderer does not expose the SNMP error index.
+* The generator reports storage and uptime in raw allocation units and centiseconds; it does not calculate byte totals or seconds. See the utility module's README.md for migration guidance.
+* The diagnostic walk's time limit is checked between synchronous requests; a request in progress can exceed it by its transport timeout and retries.
+* SNMPv3 is unsupported. Stale-group deadlines, optional-group policy and alarm hysteresis are not configurable.
