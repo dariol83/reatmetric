@@ -99,6 +99,12 @@ class SnmpStartupValidationTest {
         invalid.setRetries(-1);
         assertThrows(IllegalArgumentException.class, () -> SnmpTransportConnector.validateDevice(invalid));
         invalid.setRetries(0);
+        invalid.setSetRetries(-1);
+        assertThrows(IllegalArgumentException.class, () -> SnmpTransportConnector.validateDevice(invalid));
+        invalid.setSetRetries(0);
+        invalid.setSetTimeout(0);
+        assertThrows(IllegalArgumentException.class, () -> SnmpTransportConnector.validateDevice(invalid));
+        invalid.setSetTimeout(100);
         invalid.setConnectionString("unknown:127.0.0.1/161");
         assertThrows(IllegalArgumentException.class, () -> SnmpTransportConnector.validateDevice(invalid));
         invalid.setConnectionString("udp:127.0.0.1/161");

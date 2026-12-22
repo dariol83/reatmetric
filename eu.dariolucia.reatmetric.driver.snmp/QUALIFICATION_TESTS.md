@@ -29,3 +29,5 @@
 - 2026-12-22, RMSNMP-014: SnmpGroupHealthTest reproduced a successful group hiding an unchecked group. It verifies unchecked, failed, empty-sample, recovery and disconnect aggregation with controlled responses; all SNMP module JUnit tests passed offline. Independent stale-deadline detection and optional-group policy remain unqualified and unimplemented.
 
 - 2026-12-22, RMSNMP-015: OidEntryNumericTest reproduced Counter32 signed overflow and acceptance of NaN. Real SNMP4J Integer32, Counter32, Gauge32, TimeTicks, Counter64, OID and incompatible syntax boundary cases now pass, together with all SNMP module JUnit tests. Unsigned Counter64 values above Long.MAX_VALUE remain unsupported by the signed LONG mapping.
+
+- 2026-12-22, RMSNMP-017: SnmpSetOutcomeTest reproduced GET retry inheritance and undifferentiated failures. Controlled tests cover default and configured SET targets, XML defaults, explicit rejection, commit/undo uncertainty, pre-send rejection and transport loss. All SNMP module JUnit tests passed offline; real-agent loss/retry and readback interoperability were not tested.

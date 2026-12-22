@@ -37,6 +37,12 @@ public class SnmpDevice {
     @XmlAttribute(name = "retries")
     private int retries = 2;
 
+    @XmlAttribute(name = "set-retries")
+    private int setRetries = 0;
+
+    @XmlAttribute(name = "set-timeout")
+    private Integer setTimeout;
+
     @XmlAttribute(name = "community")
     private String community = "public";
 
@@ -122,6 +128,22 @@ public class SnmpDevice {
 
     public void setRetries(int retries) {
         this.retries = retries;
+    }
+
+    public int getSetRetries() {
+        return setRetries;
+    }
+
+    public void setSetRetries(int setRetries) {
+        this.setRetries = setRetries;
+    }
+
+    public int getSetTimeout() {
+        return setTimeout == null ? timeout : setTimeout;
+    }
+
+    public void setSetTimeout(int setTimeout) {
+        this.setTimeout = setTimeout;
     }
 
     @XmlTransient

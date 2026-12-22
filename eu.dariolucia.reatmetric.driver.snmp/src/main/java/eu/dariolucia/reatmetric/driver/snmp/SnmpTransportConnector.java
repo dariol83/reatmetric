@@ -41,6 +41,7 @@ import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDevice;
 import org.snmp4j.CommunityTarget;
 import org.snmp4j.PDU;
 import org.snmp4j.Snmp;
+import org.snmp4j.Target;
 import org.snmp4j.TransportMapping;
 import org.snmp4j.event.ResponseEvent;
 import org.snmp4j.smi.*;
@@ -70,6 +71,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private final IProcessingModel processingModel;
     private final Timer deviceTimer;
     private final CommunityTarget<Address> target;
+    private final Target<Address> setTarget;
     private volatile Snmp connection;
     private boolean closing;
     private boolean disposed;
@@ -146,6 +148,9 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         this.target.setRetries(device.getRetries());
         this.target.setTimeout(device.getTimeout());
         this.target.setVersion(device.getVersion().toValue());
+        this.setTarget = this.target.duplicate();
+        this.setTarget.setRetries(device.getSetRetries());
+        this.setTarget.setTimeout(device.getSetTimeout());
         this.deviceTimer = new Timer("SNMP Device " + getName() + " Timer Service", true);
         resetGroupHealth();
     }
@@ -161,7 +166,8 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 || device.getPath() == null || device.getPath().isBlank()) {
             throw new IllegalArgumentException("SNMP device name and model path are required");
         }
-        if (device.getTimeout() <= 0 || device.getRetries() < 0 || device.getCommunity() == null || device.getVersion() == null) {
+        if (device.getTimeout() <= 0 || device.getRetries() < 0 || device.getSetTimeout() <= 0
+                || device.getSetRetries() < 0 || device.getCommunity() == null || device.getVersion() == null) {
             throw new IllegalArgumentException("Invalid timeout, retries, community or version for SNMP device " + device.getName());
         }
         if (device.getConnectionString() == null || device.getConnectionString().isBlank()) {
@@ -268,7 +274,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                 }
                 try {
                     PDU request = group.preparePollRequest();
-                    ResponseEvent<?> responseEvent = sendRequest(theConnection, request);
+                    ResponseEvent<?> responseEvent = sendRequest(theConnection, request, target);
                     if (!beginCallback(theConnection)) {
                         return;
                     }
@@ -362,9 +368,9 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         this.processingModel.injectParameters(parameterSamples);
     }
 
-    private ResponseEvent<?> sendRequest(Snmp theConnection, PDU request) throws IOException {
+    private ResponseEvent<?> sendRequest(Snmp theConnection, PDU request, Target<Address> requestTarget) throws IOException {
         synchronized (theConnection) {
-            return theConnection.send(request, target);
+            return theConnection.send(request, requestTarget);
         }
     }
 
@@ -486,7 +492,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         }
         reportActivityState(command.key.activityId(), command.key.occurrenceId(), Instant.now(),
                 ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME,
-                ActivityReportState.FATAL, ActivityOccurrenceState.RELEASE);
+                ActivityReportState.FATAL, ActivityOccurrenceState.RELEASE, "NOT_SENT: queued SET cancelled during shutdown");
         synchronized (this) {
             commands.remove(command.key, command);
         }
@@ -576,7 +582,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     ActivityOccurrenceState.TRANSMISSION);
             reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
                     ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
-                    ActivityOccurrenceState.RELEASE);
+                    ActivityOccurrenceState.RELEASE, "NOT_SENT: admission session is no longer available");
             return;
         }
         try {
@@ -600,56 +606,58 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         if (theConnection == null || theConnection != admittedConnection) {
             reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
                     ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
-                    ActivityOccurrenceState.RELEASE);
+                    ActivityOccurrenceState.RELEASE, "NOT_SENT: admission session is no longer available");
             return;
         }
 
         PDU request = encodeSetRequest(activityInvocation);
         if(request == null) {
-            LOG.log(Level.SEVERE, "Response from endpoint " + device.getConnectionString() + " not received/null for activity " + activityInvocation.getPath(), new Object[] { device.getName() });
-            // Cannot encode request
+            LOG.severe("Cannot encode SNMP SET for activity " + activityInvocation.getPath());
             reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
                     ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.FATAL,
-                    ActivityOccurrenceState.RELEASE);
+                    ActivityOccurrenceState.RELEASE, "NOT_SENT: invalid SET arguments");
             return;
         }
+        reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+                ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.OK,
+                ActivityOccurrenceState.EXECUTION);
+        reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
+                ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.PENDING,
+                ActivityOccurrenceState.EXECUTION);
+        ResponseEvent<?> responseEvent;
         try {
+            responseEvent = sendRequest(theConnection, request, setTarget);
+        } catch (IOException | RuntimeException e) {
+            LOG.log(Level.SEVERE, "SNMP SET transport failed for activity " + activityInvocation.getPath(), e);
             reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                    ActivityOccurrenceState.RELEASE, ActivityOccurrenceReport.RELEASE_REPORT_NAME, ActivityReportState.OK,
-                    ActivityOccurrenceState.EXECUTION);
+                    ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.FATAL,
+                    ActivityOccurrenceState.EXECUTION, "UNKNOWN: transport failed after SET was handed to SNMP; the operation may have been applied");
+            return;
+        }
+        if (isSuccessfulSetResponse(request, responseEvent)) {
             reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                    ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.PENDING,
-                    ActivityOccurrenceState.EXECUTION);
-            ResponseEvent<?> responseEvent = sendRequest(theConnection, request);
-            if (isSuccessfulSetResponse(request, responseEvent)) {
-                reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                        ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.OK,
-                        ActivityOccurrenceState.VERIFICATION);
-            } else {
-                if (responseEvent != null && responseEvent.getResponse() != null) {
-                    PDU response = responseEvent.getResponse();
-                    int index = response.getErrorIndex();
-                    String oid = index > 0 && index <= request.size() ? request.get(index - 1).getOid().toString() : "unknown";
-                    LOG.warning("SNMP SET failed or returned an invalid response: status=" + response.getErrorStatus()
-                            + ", index=" + index + ", OID=" + oid);
-                }
-                reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                        ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.FATAL,
-                        ActivityOccurrenceState.EXECUTION);
-                if (responseEvent == null || responseEvent.getResponse() == null) {
-                    LOG.warning("Response from endpoint " + device.getConnectionString() + " not received for activity " + activityInvocation.getPath());
+                    ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.OK,
+                    ActivityOccurrenceState.VERIFICATION);
+        } else {
+            String outcome = "UNKNOWN: no valid SET response was received; the operation may have been applied";
+            if (responseEvent != null && responseEvent.getResponse() != null) {
+                PDU response = responseEvent.getResponse();
+                int index = response.getErrorIndex();
+                String oid = index > 0 && index <= request.size() ? request.get(index - 1).getOid().toString() : "unknown";
+                LOG.warning("SNMP SET failed or returned an invalid response: status=" + response.getErrorStatus()
+                        + ", index=" + index + ", OID=" + oid);
+                if (responseEvent.getError() == null && response.getType() == PDU.RESPONSE
+                        && response.getErrorStatus() != PDU.noError && response.getErrorStatus() != PDU.commitFailed
+                        && response.getErrorStatus() != PDU.undoFailed) {
+                    outcome = "REJECTED: SNMP status=" + response.getErrorStatus() + ", index=" + index + ", OID=" + oid;
+                } else if (response.getErrorStatus() == PDU.commitFailed || response.getErrorStatus() == PDU.undoFailed) {
+                    outcome = "UNKNOWN: SNMP SET commit or undo failed; the operation may be partially applied, status="
+                            + response.getErrorStatus() + ", index=" + index + ", OID=" + oid;
                 }
             }
-        } catch (IOException e) {
             reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
                     ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.FATAL,
-                    ActivityOccurrenceState.EXECUTION);
-            LOG.log(Level.SEVERE, "Request to endpoint " + device.getConnectionString() + " returned an exception for activity " + activityInvocation.getPath() + ": " + e.getMessage(), e);
-        } catch (Exception e) {
-            reportActivityState(activityInvocation.getActivityId(), activityInvocation.getActivityOccurrenceId(), time,
-                    ActivityOccurrenceState.EXECUTION, EXECUTION_REPORT_NAME, ActivityReportState.FATAL,
-                    ActivityOccurrenceState.EXECUTION);
-            LOG.log(Level.SEVERE, "Request to endpoint " + device.getConnectionString() + " returned an unknown exception for activity " + activityInvocation.getPath() + ": " + e.getMessage(), e);
+                    ActivityOccurrenceState.EXECUTION, outcome);
         }
     }
 
@@ -658,7 +666,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     }
 
     private boolean isSuccessfulSetResponse(PDU request, ResponseEvent<?> event) {
-        if (event == null || event.getResponse() == null) {
+        if (event == null || event.getError() != null || event.getResponse() == null) {
             return false;
         }
         PDU response = event.getResponse();
@@ -707,6 +715,11 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     }
 
     public void reportActivityState(int activityId, IUniqueId activityOccurrenceId, Instant time, ActivityOccurrenceState state, String releaseReportName, ActivityReportState status, ActivityOccurrenceState nextState) {
-        processingModel.reportActivityProgress(ActivityProgress.of(activityId, activityOccurrenceId, releaseReportName, time, state, null, status, nextState, null));
+        reportActivityState(activityId, activityOccurrenceId, time, state, releaseReportName, status, nextState, null);
+    }
+
+    private void reportActivityState(int activityId, IUniqueId activityOccurrenceId, Instant time, ActivityOccurrenceState state,
+                                     String reportName, ActivityReportState status, ActivityOccurrenceState nextState, Object result) {
+        processingModel.reportActivityProgress(ActivityProgress.of(activityId, activityOccurrenceId, reportName, time, state, null, status, nextState, result));
     }
 }
