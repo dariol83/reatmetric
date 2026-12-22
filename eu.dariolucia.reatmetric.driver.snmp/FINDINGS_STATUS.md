@@ -6,6 +6,7 @@ The following findings are closed for implementation by the project owner:
 | --- | --- |
 | RMSNMP-016 | Complete. SNMPv1 reprobe frequency is an integration/configuration concern; no further driver change is required. |
 | RMSNMP-018 | Complete. Initial poll staggering is not critical and no further change is required. |
+| RMSNMP-025 | Complete. Poll timeouts and transport failures close the affected session and report connector ERROR for the Core reconnect mechanism. |
 | RMSNMP-026 | Complete. Profiling and representative workload benchmarking are a separate task. |
 
 Conditional capabilities and operating limitations are described in the
