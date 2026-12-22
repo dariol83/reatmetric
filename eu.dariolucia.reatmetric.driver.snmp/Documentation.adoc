@@ -122,6 +122,8 @@ Optional _strict-mappings_ defaults to false. In tolerant mode, missing paths, n
 
 Driver debug information includes per-group poll attempts, successful, partial and failed acquisitions, invalid, missing and unexpected binding counts, and the last poll duration. These counters cover the lifetime of the connector and duration includes local processing as well as network time; an interrupted poll can count as an attempt without a completed outcome.
 
+Per-group GET request, timeout and transport-failure counts and last GET duration describe calls to SNMP4J, including its configured retry wait; individual SNMP4J retries are not counted as separate calls. The last valid sample timestamp is the local observation time of the most recent acquisition with at least one valid sample, including partial acquisitions.
+
 Transport bitrate and the lifetime message-byte counters use SNMP4J transport audit events. They count encoded SNMP messages, including retries, but exclude UDP/TCP and IP headers. Send events are measured when handed to the transport and can include a message that subsequently fails to send. Receive counts include messages delivered to the SNMP transport before protocol validation. Enabling SNMP4J auditing entails a receive-buffer copy; assess its overhead for the intended workload.
 Upon establishing of the connection, polling PDUs for each group are constructed and sent with the specified period.
 Returned OID values are mapped to the parameters specified the _path_ attribute, prefixed with the _path_ value specified

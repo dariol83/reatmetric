@@ -117,6 +117,8 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private record GroupHealth(GroupState state, Instant lastAttempt, Instant lastSuccessfulPdu, int validSamples) { }
     private static final class PollMetrics {
         long attempts, healthy, partial, failed, invalid, missing, unknown, lastDurationNanos;
+        long getRequests, timeouts, transportFailures, lastRequestNanos;
+        Instant lastValidSample;
     }
 
     private record ActivityKey(int activityId, IUniqueId occurrenceId) { }
@@ -466,6 +468,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             metrics.invalid += result.invalidCount();
             metrics.missing += result.missingCount();
             metrics.unknown += result.unknownCount();
+            if (!result.samples().isEmpty()) metrics.lastValidSample = generationTime;
         }
         injectSamples(result.samples());
         boolean complete = !group.hasUnresolvedMappings() && pollResult.failedRequests() == 0 && result.complete()
@@ -502,18 +505,39 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             }
             PDU batch = pending.removeFirst();
             ResponseEvent<?> event;
+            long requestStarted = System.nanoTime();
+            synchronized (this) {
+                ++pollMetrics.computeIfAbsent(group, ignored -> new PollMetrics()).getRequests;
+            }
             try {
                 event = sendRequest(session, batch, target);
             } catch (IOException | RuntimeException e) {
+                synchronized (this) {
+                    ++pollMetrics.get(group).transportFailures;
+                }
                 LOG.log(Level.WARNING, "SNMP GET failed for group " + group.getName(), e);
                 ++failed;
                 continue;
+            } finally {
+                synchronized (this) {
+                    pollMetrics.get(group).lastRequestNanos = System.nanoTime() - requestStarted;
+                }
             }
             if (!isCurrentSession(session)) {
                 return null;
             }
-            if (event == null || event.getResponse() == null) {
+            if (event == null || (event.getResponse() == null && event.getError() == null)) {
+                synchronized (this) {
+                    ++pollMetrics.get(group).timeouts;
+                }
                 LOG.warning("SNMP GET timed out for group " + group.getName());
+                ++failed;
+                continue;
+            }
+            if (event.getError() != null && event.getResponse() == null) {
+                synchronized (this) {
+                    ++pollMetrics.get(group).transportFailures;
+                }
                 ++failed;
                 continue;
             }
@@ -529,6 +553,11 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             }
             PDU response = event.getResponse();
             if (event.getError() != null || response.getType() != PDU.RESPONSE) {
+                if (event.getError() != null) {
+                    synchronized (this) {
+                        ++pollMetrics.get(group).transportFailures;
+                    }
+                }
                 ++failed;
                 continue;
             }
@@ -941,6 +970,11 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             result.add(DebugInformation.of(name, "Missing bindings", metrics.missing, null, null));
             result.add(DebugInformation.of(name, "Unexpected bindings", metrics.unknown, null, null));
             result.add(DebugInformation.of(name, "Last poll duration", TimeUnit.NANOSECONDS.toMillis(metrics.lastDurationNanos), null, "ms"));
+            result.add(DebugInformation.of(name, "GET requests", metrics.getRequests, null, null));
+            result.add(DebugInformation.of(name, "GET timeouts", metrics.timeouts, null, null));
+            result.add(DebugInformation.of(name, "GET transport failures", metrics.transportFailures, null, null));
+            result.add(DebugInformation.of(name, "Last GET duration", TimeUnit.NANOSECONDS.toMillis(metrics.lastRequestNanos), null, "ms"));
+            result.add(DebugInformation.of(name, "Last valid sample time", metrics.lastValidSample == null ? null : metrics.lastValidSample.toString(), null, "UTC"));
         }
         return List.copyOf(result);
     }

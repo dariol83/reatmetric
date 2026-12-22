@@ -106,6 +106,7 @@ class SnmpPollingBatchTest {
         assertEquals(38, result.samples().size());
         assertEquals(38, result.samples().stream().map(ParameterSample::getId).distinct().count());
         assertEquals(AlarmState.ALARM, result.alarm());
+        assertEquals(1L, result.transportFailures());
     }
 
     private Result poll(int count, int maxAccepted, boolean v1Error) throws Exception {
@@ -193,12 +194,13 @@ class SnmpPollingBatchTest {
             TimerTask poll = (TimerTask) build.invoke(connector, group);
             for (int i = 0; i < repetitions; i++) poll.run();
             return new Result(List.copyOf(samples), List.copyOf(sizes), List.copyOf(lengths), List.copyOf(rawData),
-                    connector.getLastTransportStatus().getAlarmState());
+                    connector.getLastTransportStatus().getAlarmState(), (Long) connector.commandDebugInfo().stream()
+                    .filter(i -> i.getName().equals("GET transport failures")).findFirst().orElseThrow().getMeasure());
         } finally {
             connector.dispose();
         }
     }
 
     private record Result(List<ParameterSample> samples, List<Integer> sizes, List<Integer> encodedLengths,
-                          List<RawData> rawData, AlarmState alarm) { }
+                          List<RawData> rawData, AlarmState alarm, long transportFailures) { }
 }

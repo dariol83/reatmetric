@@ -93,6 +93,10 @@ class SnmpGroupHealthTest {
             assertEquals(3L, metric(connector, "first", "Poll attempts"));
             assertEquals(2L, metric(connector, "first", "Successful polls"));
             assertEquals(1L, metric(connector, "first", "Failed polls"));
+            assertEquals(3L, metric(connector, "first", "GET requests"));
+            assertEquals(1L, metric(connector, "first", "GET timeouts"));
+            assertEquals(0L, metric(connector, "first", "GET transport failures"));
+            org.junit.jupiter.api.Assertions.assertNotNull(metric(connector, "first", "Last valid sample time"));
             assertEquals(4L, metric(connector, "second", "Poll attempts"));
             assertEquals(3L, metric(connector, "second", "Successful polls"));
             assertEquals(1L, metric(connector, "second", "Partial polls"));

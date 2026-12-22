@@ -1,5 +1,7 @@
 # Qualification test results
 
+- 2026-12-22, RMSNMP-026: SnmpGroupHealthTest reproduced absent GET failure and timing diagnostics. Controlled timeouts, transport failures and valid samples now reconcile with debug information; SnmpGroupHealthTest and SnmpPollingBatchTest passed offline on Java 25. Request duration includes SNMP4J retry wait and is not an individual packet RTT.
+
 - 2026-12-22, RMSNMP-026: SnmpTransportMetricsTest reproduced missing traffic counters. Synthetic SNMP4J audit events verify sent/received message-byte totals and nonzero/idle bitrate behavior without network access. The counters cover SNMP messages, not IP wire bytes; no throughput or allocation benchmark was performed.
 
 - 2026-12-22, RMSNMP-026 (partial): SnmpGroupHealthTest reproduced the absence of per-group poll counters. Controlled successful, partial and failed acquisitions now reconcile with debug counters; driver and utility JUnit suites passed offline on Java 25. Network byte/bitrate and detailed timing metrics, load profiling and production benchmarks remain outstanding.
