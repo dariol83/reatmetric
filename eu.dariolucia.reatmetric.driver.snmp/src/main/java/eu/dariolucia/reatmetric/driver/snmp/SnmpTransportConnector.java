@@ -123,6 +123,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         long attempts, healthy, partial, failed, invalid, missing, unknown, lastDurationNanos;
         long getRequests, timeouts, transportFailures, lastRequestNanos;
         long coalesced, rejected, lastQueueNanos;
+        long lastTimerLatenessMs, latePolls;
         Instant lastValidSample;
     }
 
@@ -376,6 +377,15 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
         return new TimerTask() {
             @Override
             public void run() {
+                long scheduled = scheduledExecutionTime();
+                if (scheduled > 0) {
+                    long lateness = Math.max(0, System.currentTimeMillis() - scheduled);
+                    synchronized (SnmpTransportConnector.this) {
+                        PollMetrics metrics = pollMetrics.computeIfAbsent(group, ignored -> new PollMetrics());
+                        metrics.lastTimerLatenessMs = lateness;
+                        if (lateness >= group.getPollingTime()) ++metrics.latePolls;
+                    }
+                }
                 if (!pending.compareAndSet(false, true)) {
                     synchronized (SnmpTransportConnector.this) {
                         ++pollMetrics.computeIfAbsent(group, ignored -> new PollMetrics()).coalesced;
@@ -1008,6 +1018,8 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             result.add(DebugInformation.of(name, "Coalesced polls", metrics.coalesced, null, null));
             result.add(DebugInformation.of(name, "Rejected polls", metrics.rejected, null, null));
             result.add(DebugInformation.of(name, "Last poll queue delay", TimeUnit.NANOSECONDS.toMillis(metrics.lastQueueNanos), null, "ms"));
+            result.add(DebugInformation.of(name, "Last timer lateness", metrics.lastTimerLatenessMs, null, "ms"));
+            result.add(DebugInformation.of(name, "Polls late by a period", metrics.latePolls, null, null));
             result.add(DebugInformation.of(name, "Last valid sample time", metrics.lastValidSample == null ? null : metrics.lastValidSample.toString(), null, "UTC"));
         }
         return List.copyOf(result);
