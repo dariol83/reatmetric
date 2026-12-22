@@ -184,6 +184,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     throw new IllegalArgumentException("Invalid OID mapping in SNMP group " + group.getName());
                 }
             }
+            group.validateUniqueMappings();
         }
         return address;
     }

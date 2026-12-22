@@ -20,6 +20,8 @@ import org.snmp4j.smi.UdpAddress;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -31,6 +33,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Verifies that invalid startup configurations are rejected before creating live connectors. */
 class SnmpStartupValidationTest {
+    @Test
+    void duplicateDeviceNamesFailBeforeConnectorCreation() throws Exception {
+        SnmpConfiguration configuration = new SnmpConfiguration();
+        configuration.setSnmpDeviceList(List.of(device("duplicate", "TEST.ONE"), device("duplicate", "TEST.TWO")));
+        SnmpDriver driver = new SnmpDriver();
+        Field field = SnmpDriver.class.getDeclaredField("configuration");
+        field.setAccessible(true);
+        field.set(driver, configuration);
+        Method validate = SnmpDriver.class.getDeclaredMethod("validateDevices");
+        validate.setAccessible(true);
+        InvocationTargetException failure = assertThrows(InvocationTargetException.class, () -> validate.invoke(driver));
+        assertInstanceOf(IllegalArgumentException.class, failure.getCause());
+        assertTrue(failure.getCause().getMessage().contains("duplicate"));
+        assertTrue(driver.getTransportConnectors().isEmpty());
+    }
+
     @Test
     void schedulingFailureRollsBackStartedTransport() throws Exception {
         SnmpDevice device = device("device", "TEST");

@@ -29,9 +29,11 @@ import org.snmp4j.smi.VariableBinding;
 
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -85,21 +87,47 @@ public class GroupConfiguration {
     }
 
     @XmlTransient
-    private final Map<OID, OidEntry> oid2parameterMap = new HashMap<>();
+    private volatile Map<OID, ResolvedMapping> oid2parameterMap = Map.of();
+
+    private record ResolvedMapping(OidEntry entry, int externalId) { }
+
+    /** Rejects ambiguous OIDs and destination paths within this polling group. */
+    public void validateUniqueMappings() {
+        Set<OID> oids = new HashSet<>();
+        Set<String> paths = new HashSet<>();
+        for (OidEntry entry : getOidEntryList()) {
+            if (entry == null || entry.getOid() == null || entry.getPath() == null) {
+                throw new IllegalArgumentException("Incomplete mapping in SNMP group " + name);
+            }
+            if (!oids.add(entry.toOid())) {
+                throw new IllegalArgumentException("Duplicate OID " + entry.getOid() + " in SNMP group " + name);
+            }
+            if (!paths.add(entry.getPath())) {
+                throw new IllegalArgumentException("Duplicate parameter path " + entry.getPath() + " in SNMP group " + name);
+            }
+        }
+    }
 
     public void initialise(String prefix, IProcessingModel processingModel) {
-        // Map all OIDs to parameter IDs
+        validateUniqueMappings();
+        Map<OID, ResolvedMapping> resolved = new HashMap<>();
+        Set<Integer> ids = new HashSet<>();
         for(OidEntry e : getOidEntryList()) {
             // Build path
             SystemEntityPath path = SystemEntityPath.fromString(prefix + "." + e.getPath());
             try {
                 int id = processingModel.getExternalIdOf(path);
+                if (!ids.add(id)) {
+                    throw new IllegalArgumentException("Duplicate parameter ID " + id + " in SNMP group " + name);
+                }
                 e.setExternalId(id);
-                oid2parameterMap.put(e.toOid(), e);
+                OidEntry snapshot = new OidEntry(e.getOid(), e.getPath(), e.getType());
+                resolved.put(e.toOid(), new ResolvedMapping(snapshot, id));
             } catch (ReatmetricException ex) {
                 LOG.log(Level.SEVERE, "Cannot resolve parameter path " + path + " linked to OID " + e.getOid() + " to external ID: " + ex.getMessage(), e);
             }
         }
+        oid2parameterMap = Map.copyOf(resolved);
     }
 
     public PDU preparePollRequest() {
@@ -114,13 +142,14 @@ public class GroupConfiguration {
     public List<ParameterSample> mapResponse(SnmpDevice device, ResponseEvent<?> responseEvent, Instant generationTime) {
         List<ParameterSample> toReturn = new LinkedList<>();
         String route = device.getName();
+        Map<OID, ResolvedMapping> mappings = oid2parameterMap;
         for(VariableBinding vb : responseEvent.getResponse().getAll()) {
             OID theOid = vb.getOid();
-            OidEntry theEntry = oid2parameterMap.get(theOid);
-            if(theEntry != null) {
-                Object value = theEntry.extractValue(vb.getVariable());
+            ResolvedMapping mapping = mappings.get(theOid);
+            if(mapping != null) {
+                Object value = mapping.entry().extractValue(vb.getVariable());
                 if(value != null) {
-                    ParameterSample sample = ParameterSample.of(theEntry.getExternalId(), generationTime, generationTime, null, value, route, null);
+                    ParameterSample sample = ParameterSample.of(mapping.externalId(), generationTime, generationTime, null, value, route, null);
                     toReturn.add(sample);
                 } else {
                     if(LOG.isLoggable(Level.WARNING)) {

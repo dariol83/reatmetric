@@ -103,9 +103,7 @@ public class SnmpDriver extends AbstractDriver implements IRawDataRenderer {
     @Override
     protected SystemStatus startProcessing() throws DriverException {
         try {
-            for (SnmpDevice device : configuration.getSnmpDeviceList()) {
-                SnmpTransportConnector.validateDevice(device);
-            }
+            validateDevices();
             createTransportConnectors();
             createActivityHandler();
             return SystemStatus.NOMINAL;
@@ -116,6 +114,18 @@ public class SnmpDriver extends AbstractDriver implements IRawDataRenderer {
                 e.addSuppressed(cleanupFailure);
             }
             throw new DriverException("Cannot initialise SNMP driver", e);
+        }
+    }
+
+    private void validateDevices() {
+        Map<String, SnmpDevice> names = new HashMap<>();
+        for (SnmpDevice device : configuration.getSnmpDeviceList()) {
+            SnmpTransportConnector.validateDevice(device);
+            SnmpDevice previous = names.putIfAbsent(device.getName(), device);
+            if (previous != null) {
+                throw new IllegalArgumentException("Duplicate SNMP device name " + device.getName() + " for model paths "
+                        + previous.getPath() + " and " + device.getPath());
+            }
         }
     }
 
