@@ -14,3 +14,9 @@ Conditional capabilities and operating limitations are described in the
 driver's `Documentation.adoc` and the utility module's `README.md`. These
 implementation dispositions do not claim live-agent interoperability or
 production performance qualification.
+
+RMSNMP-010 remains open: the processing-model API does not provide an atomic
+operation that records an UNKNOWN execution report and completes a local
+occurrence. Progress and purge requests use separate queues, and a purge can
+create an OK report in the execution state. A processing-model contract change
+is needed to guarantee the requested outcome without reporting false success.
