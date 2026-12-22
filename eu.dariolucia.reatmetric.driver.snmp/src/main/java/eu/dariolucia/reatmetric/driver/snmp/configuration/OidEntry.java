@@ -17,17 +17,17 @@
 
 package eu.dariolucia.reatmetric.driver.snmp.configuration;
 
-import eu.dariolucia.reatmetric.api.value.ValueTypeEnum;
 import jakarta.xml.bind.annotation.XmlAccessType;
 import jakarta.xml.bind.annotation.XmlAccessorType;
 import jakarta.xml.bind.annotation.XmlAttribute;
 import jakarta.xml.bind.annotation.XmlTransient;
 import org.snmp4j.smi.OID;
 import org.snmp4j.smi.Null;
+import org.snmp4j.smi.Counter64;
+import org.snmp4j.smi.Integer32;
 import org.snmp4j.smi.OctetString;
+import org.snmp4j.smi.UnsignedInteger32;
 import org.snmp4j.smi.Variable;
-
-import java.util.logging.Level;
 
 @XmlAccessorType(XmlAccessType.FIELD)
 public class OidEntry {
@@ -121,8 +121,9 @@ public class OidEntry {
         if (variable instanceof OctetString) {
             String itemValue = variable.toString();
             try {
-                return Double.parseDouble(itemValue);
-            } catch (Exception e) {
+                double value = Double.parseDouble(itemValue);
+                return Double.isFinite(value) ? value : null;
+            } catch (NumberFormatException e) {
                 return null;
             }
         }
@@ -148,11 +149,11 @@ public class OidEntry {
             String itemValue = variable.toString();
             try {
                 return Long.parseLong(itemValue);
-            } catch (Exception e) {
+            } catch (NumberFormatException e) {
                 return null;
             }
         }
-        return variable.toLong();
+        return exactNativeInteger(variable);
     }
 
     private Object extractInt(Variable variable) {
@@ -160,10 +161,25 @@ public class OidEntry {
             String itemValue = variable.toString();
             try {
                 return Integer.parseInt(itemValue);
-            } catch (Exception e) {
+            } catch (NumberFormatException e) {
                 return null;
             }
         }
-        return variable.toInt();
+        Long value = exactNativeInteger(variable);
+        return value != null && value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE ? value.intValue() : null;
+    }
+
+    private Long exactNativeInteger(Variable variable) {
+        if (variable instanceof Integer32 signed) {
+            return (long) signed.getValue();
+        }
+        if (variable instanceof UnsignedInteger32 unsigned) {
+            return unsigned.getValue();
+        }
+        if (variable instanceof Counter64 counter) {
+            long value = counter.getValue();
+            return value >= 0 ? value : null;
+        }
+        return null;
     }
 }

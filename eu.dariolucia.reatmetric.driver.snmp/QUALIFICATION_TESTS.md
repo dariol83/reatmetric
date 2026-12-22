@@ -27,3 +27,5 @@
 - 2026-12-22, RMSNMP-013: GroupConfigurationPartialResponseTest reproduced a malformed OID binding aborting the entire poll. Invalid values at each response position now preserve valid siblings; duplicate, missing and unknown counts and partial alarm behavior are covered. All SNMP module JUnit tests passed offline.
 
 - 2026-12-22, RMSNMP-014: SnmpGroupHealthTest reproduced a successful group hiding an unchecked group. It verifies unchecked, failed, empty-sample, recovery and disconnect aggregation with controlled responses; all SNMP module JUnit tests passed offline. Independent stale-deadline detection and optional-group policy remain unqualified and unimplemented.
+
+- 2026-12-22, RMSNMP-015: OidEntryNumericTest reproduced Counter32 signed overflow and acceptance of NaN. Real SNMP4J Integer32, Counter32, Gauge32, TimeTicks, Counter64, OID and incompatible syntax boundary cases now pass, together with all SNMP module JUnit tests. Unsigned Counter64 values above Long.MAX_VALUE remain unsupported by the signed LONG mapping.
