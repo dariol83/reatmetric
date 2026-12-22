@@ -118,6 +118,7 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
     private static final class PollMetrics {
         long attempts, healthy, partial, failed, invalid, missing, unknown, lastDurationNanos;
         long getRequests, timeouts, transportFailures, lastRequestNanos;
+        long coalesced, rejected, lastQueueNanos;
         Instant lastValidSample;
     }
 
@@ -370,11 +371,18 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             @Override
             public void run() {
                 if (!pending.compareAndSet(false, true)) {
+                    synchronized (SnmpTransportConnector.this) {
+                        ++pollMetrics.computeIfAbsent(group, ignored -> new PollMetrics()).coalesced;
+                    }
                     return;
                 }
+                long enqueued = System.nanoTime();
                 try {
                     pollWorkers.execute(() -> {
                         try {
+                            synchronized (SnmpTransportConnector.this) {
+                                pollMetrics.computeIfAbsent(group, ignored -> new PollMetrics()).lastQueueNanos = System.nanoTime() - enqueued;
+                            }
                             poll.run();
                         } finally {
                             pending.set(false);
@@ -382,6 +390,9 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
                     });
                 } catch (RejectedExecutionException e) {
                     pending.set(false);
+                    synchronized (SnmpTransportConnector.this) {
+                        ++pollMetrics.computeIfAbsent(group, ignored -> new PollMetrics()).rejected;
+                    }
                     LOG.log(Level.WARNING, "SNMP polling work rejected for group " + group.getName(), e);
                     try {
                         reportPollFailure(session, group);
@@ -974,6 +985,9 @@ public class SnmpTransportConnector extends AbstractTransportConnector {
             result.add(DebugInformation.of(name, "GET timeouts", metrics.timeouts, null, null));
             result.add(DebugInformation.of(name, "GET transport failures", metrics.transportFailures, null, null));
             result.add(DebugInformation.of(name, "Last GET duration", TimeUnit.NANOSECONDS.toMillis(metrics.lastRequestNanos), null, "ms"));
+            result.add(DebugInformation.of(name, "Coalesced polls", metrics.coalesced, null, null));
+            result.add(DebugInformation.of(name, "Rejected polls", metrics.rejected, null, null));
+            result.add(DebugInformation.of(name, "Last poll queue delay", TimeUnit.NANOSECONDS.toMillis(metrics.lastQueueNanos), null, "ms"));
             result.add(DebugInformation.of(name, "Last valid sample time", metrics.lastValidSample == null ? null : metrics.lastValidSample.toString(), null, "UTC"));
         }
         return List.copyOf(result);

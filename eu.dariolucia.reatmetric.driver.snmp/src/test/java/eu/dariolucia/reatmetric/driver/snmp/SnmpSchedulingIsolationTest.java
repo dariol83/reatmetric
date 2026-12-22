@@ -120,6 +120,9 @@ class SnmpSchedulingIsolationTest {
             assertTrue(blocked.await(5, TimeUnit.SECONDS));
             firstTask.run();
             firstTask.run();
+            assertEquals(2L, connector.commandDebugInfo().stream()
+                    .filter(i -> i.getElement().equals("test/first") && i.getName().equals("Coalesced polls"))
+                    .findFirst().orElseThrow().getMeasure());
             assertFalse(duplicatePoll.await(200, TimeUnit.MILLISECONDS));
             timer.schedule((TimerTask) build.invoke(connector, second), 0);
             connector.executeActivity(new IActivityHandler.ActivityInvocation(new LongUniqueId(1), 1, Instant.now(),

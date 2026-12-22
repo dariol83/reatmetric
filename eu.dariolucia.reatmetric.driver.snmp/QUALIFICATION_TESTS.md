@@ -1,5 +1,7 @@
 # Qualification test results
 
+- 2026-12-22, RMSNMP-026: SnmpSchedulingIsolationTest reproduced missing coalescing metrics. Two suppressed polls while a request or its mapping is blocked are now counted; scheduling and group-health JUnit tests passed offline on Java 25. Queue delay measures worker wait, not timer deadline lateness.
+
 - 2026-12-22, RMSNMP-026: SnmpGroupHealthTest reproduced absent GET failure and timing diagnostics. Controlled timeouts, transport failures and valid samples now reconcile with debug information; SnmpGroupHealthTest and SnmpPollingBatchTest passed offline on Java 25. Request duration includes SNMP4J retry wait and is not an individual packet RTT.
 
 - 2026-12-22, RMSNMP-026: SnmpTransportMetricsTest reproduced missing traffic counters. Synthetic SNMP4J audit events verify sent/received message-byte totals and nonzero/idle bitrate behavior without network access. The counters cover SNMP messages, not IP wire bytes; no throughput or allocation benchmark was performed.
