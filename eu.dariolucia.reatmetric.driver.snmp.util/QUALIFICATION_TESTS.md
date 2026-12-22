@@ -1,0 +1,3 @@
+# Qualification test results
+
+- 2026-12-22, RMSNMP-U01: BasicComputerDriverGeneratorTest reproduced a missing outgoing-discard mapping and shadowed error mapping. Synthetic IF-MIB rows now produce separate device and model XML definitions, distinct IDs, count units and independent driver samples. The test passed offline with Java 25 and SNMP4J 3.13.2; no live-agent interoperability was tested.

@@ -75,7 +75,7 @@ public class BasicComputerDriverGenerator {
     private static final OID interfaceInUnknownOID = new OID(".1.3.6.1.2.1.2.2.1.15"); // interface in unknown prefix
     private static final OID interfaceOutOctOID = new OID(".1.3.6.1.2.1.2.2.1.16"); // interface out octets prefix
     private static final OID interfaceOutErrorsOID = new OID(".1.3.6.1.2.1.2.2.1.20"); // interface out errors prefix
-    private static final OID interfaceOutDiscardsOID = new OID(".1.3.6.1.2.1.2.2.1.20"); // interface out discards prefix
+    private static final OID interfaceOutDiscardsOID = new OID(".1.3.6.1.2.1.2.2.1.19"); // interface out discards prefix
 
     private Snmp snmp;
     private int externalIdStart;
@@ -261,37 +261,42 @@ public class BasicComputerDriverGenerator {
                 System.err.println("Error event when parsing network block");
                 continue;
             }
-            for (VariableBinding vb : event.getColumns()) {
-                OID key = vb.getOid();
-                int networkNb = key.get(key.size() - 1);
-                // Get the idx
-                if (key.startsWith(interfaceDescrOID)) {
-                    addParameter(gc, groupName + networkNb, "Description", OidEntryType.STRING, key);
-                } else if (key.startsWith(interfaceMacOID)) {
-                    addParameter(gc, groupName + networkNb, "MAC", OidEntryType.STRING, key);
-                } else if (key.startsWith(interfaceSpeedOID)) {
-                    addParameter(gc, groupName + networkNb, "Speed", OidEntryType.LONG, key);
-                } else if (key.startsWith(interfaceTypeOID)) {
-                    addParameter(gc, groupName + networkNb, "Type", OidEntryType.INTEGER, key, null, interfaceTypeCalibration());
-                } else if (key.startsWith(interfaceAdminOID)) {
-                    addParameter(gc, groupName + networkNb, "Admin_Status", OidEntryType.INTEGER, key, null, networkStatusCalibration()); // 0: down; 1: up
-                } else if (key.startsWith(interfaceOperOID)) {
-                    addParameter(gc, groupName + networkNb, "Operational_Status", OidEntryType.INTEGER, key, null, networkStatusCalibration());  // 0: down; 1: up
-                } else if (key.startsWith(interfaceInOctOID)) {
-                    addParameter(gc, groupName + networkNb, "In_Octets", OidEntryType.LONG, key, "bytes");
-                } else if (key.startsWith(interfaceInErrorsOID)) {
-                    addParameter(gc, groupName + networkNb, "In_Errors", OidEntryType.LONG, key, "bytes");
-                } else if (key.startsWith(interfaceInDiscardOID)) {
-                    addParameter(gc, groupName + networkNb, "In_Discards", OidEntryType.LONG, key, "bytes");
-                } else if (key.startsWith(interfaceInUnknownOID)) {
-                    addParameter(gc, groupName + networkNb, "In_Unknown", OidEntryType.LONG, key, "bytes");
-                } else if (key.startsWith(interfaceOutOctOID)) {
-                    addParameter(gc, groupName + networkNb, "Out_Octets", OidEntryType.LONG, key, "bytes");
-                } else if (key.startsWith(interfaceOutDiscardsOID)) {
-                    addParameter(gc, groupName + networkNb, "Out_Discards", OidEntryType.LONG, key, "bytes");
-                } else if (key.startsWith(interfaceOutErrorsOID)) {
-                    addParameter(gc, groupName + networkNb, "Out_Errors", OidEntryType.LONG, key, "bytes");
-                }
+            processNetworkColumns(gc, event.getColumns());
+        }
+    }
+
+    private void processNetworkColumns(GroupConfiguration gc, VariableBinding[] columns) {
+        String groupName = "Network";
+        for (VariableBinding vb : columns) {
+            OID key = vb.getOid();
+            int networkNb = key.get(key.size() - 1);
+            // Get the idx
+            if (key.startsWith(interfaceDescrOID)) {
+                addParameter(gc, groupName + networkNb, "Description", OidEntryType.STRING, key);
+            } else if (key.startsWith(interfaceMacOID)) {
+                addParameter(gc, groupName + networkNb, "MAC", OidEntryType.STRING, key);
+            } else if (key.startsWith(interfaceSpeedOID)) {
+                addParameter(gc, groupName + networkNb, "Speed", OidEntryType.LONG, key);
+            } else if (key.startsWith(interfaceTypeOID)) {
+                addParameter(gc, groupName + networkNb, "Type", OidEntryType.INTEGER, key, null, interfaceTypeCalibration());
+            } else if (key.startsWith(interfaceAdminOID)) {
+                addParameter(gc, groupName + networkNb, "Admin_Status", OidEntryType.INTEGER, key, null, networkStatusCalibration()); // 0: down; 1: up
+            } else if (key.startsWith(interfaceOperOID)) {
+                addParameter(gc, groupName + networkNb, "Operational_Status", OidEntryType.INTEGER, key, null, networkStatusCalibration());  // 0: down; 1: up
+            } else if (key.startsWith(interfaceInOctOID)) {
+                addParameter(gc, groupName + networkNb, "In_Octets", OidEntryType.LONG, key, "bytes");
+            } else if (key.startsWith(interfaceInErrorsOID)) {
+                addParameter(gc, groupName + networkNb, "In_Errors", OidEntryType.LONG, key, "bytes");
+            } else if (key.startsWith(interfaceInDiscardOID)) {
+                addParameter(gc, groupName + networkNb, "In_Discards", OidEntryType.LONG, key, "bytes");
+            } else if (key.startsWith(interfaceInUnknownOID)) {
+                addParameter(gc, groupName + networkNb, "In_Unknown", OidEntryType.LONG, key, "bytes");
+            } else if (key.startsWith(interfaceOutOctOID)) {
+                addParameter(gc, groupName + networkNb, "Out_Octets", OidEntryType.LONG, key, "bytes");
+            } else if (key.startsWith(interfaceOutDiscardsOID)) {
+                addParameter(gc, groupName + networkNb, "Out_Discards", OidEntryType.LONG, key, "count");
+            } else if (key.startsWith(interfaceOutErrorsOID)) {
+                addParameter(gc, groupName + networkNb, "Out_Errors", OidEntryType.LONG, key, "count");
             }
         }
     }
