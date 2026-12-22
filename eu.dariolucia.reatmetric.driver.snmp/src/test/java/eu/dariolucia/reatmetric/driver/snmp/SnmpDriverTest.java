@@ -97,6 +97,23 @@ class SnmpDriverTest {
         assertTrue(driver.render(rawData(new byte[]{(byte) 0xA2, 0x2F, 0x02})).isEmpty());
     }
 
+    /** Metadata-only archived records have no PDU to render. */
+    @Test
+    void returnsEmptyRenderingForMetadataOnlyRecord() throws Exception {
+        assertTrue(driver.render(rawData(null)).isEmpty());
+    }
+
+    /** An unrelated cached object must not prevent use of archived BER. */
+    @Test
+    void ignoresUnexpectedCachedObject() throws Exception {
+        RawData encoded = rawData(ARCHIVED_RESPONSE);
+        encoded.setData("unexpected");
+        assertEquals(driver.render(rawData(ARCHIVED_RESPONSE)), driver.render(encoded));
+        RawData metadataOnly = rawData(null);
+        metadataOnly.setData("unexpected");
+        assertTrue(driver.render(metadataOnly).isEmpty());
+    }
+
     private static RawData rawData(byte[] contents) {
         Instant time = Instant.parse("2026-01-02T03:04:05Z");
         return new RawData(new LongUniqueId(1), time, "Status", SnmpDriver.SNMP_MESSAGE_TYPE,

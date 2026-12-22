@@ -180,9 +180,12 @@ public class SnmpDriver extends AbstractDriver implements IRawDataRenderer {
             throw new ReatmetricException("Raw data with type " + rawData.getType() + " cannot be processed by driver " + configuration.getName() + ", expecting types " + getSupportedTypes());
         }
         LinkedHashMap<String, String> toReturn = new LinkedHashMap<>();
-        PDU message = (PDU) rawData.getData();
+        PDU message = rawData.getData() instanceof PDU ? (PDU) rawData.getData() : null;
         if(message == null) {
             byte[] contents = rawData.getContents();
+            if (contents == null) {
+                return toReturn;
+            }
             message = new PDU();
             try {
                 message.decodeBER(new BERInputStream(ByteBuffer.wrap(contents)));
