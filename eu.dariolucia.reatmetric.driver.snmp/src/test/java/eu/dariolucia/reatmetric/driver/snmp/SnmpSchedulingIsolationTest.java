@@ -57,7 +57,7 @@ class SnmpSchedulingIsolationTest {
         List<Integer> setOrder = new CopyOnWriteArrayList<>();
         IProcessingModel model = (IProcessingModel) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{IProcessingModel.class}, (p, method, args) ->
-                        method.getName().equals("getExternalIdOf") ? 1 : null);
+                        method.getName().equals("getExternalIdOf") ? 1 : method.getName().equals("getDescriptorOf") ? TestParameterDescriptors.forPath((eu.dariolucia.reatmetric.api.model.SystemEntityPath) args[0]) : null);
         GroupConfiguration first = group("first", 1, blockMapping ? () -> {
             blocked.countDown();
             try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }

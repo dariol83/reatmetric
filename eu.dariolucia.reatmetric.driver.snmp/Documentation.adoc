@@ -115,6 +115,8 @@ namespace definition _http://dariolucia.eu/reatmetric/driver/snmp/device_.
 
 The structure is very simple and self-explanatory: the file specifies groups, with related name, polling time (in milliseconds)
 and attribute (_distribute-pdu_) to specify whether the response PDU must be distributed and stored as raw data item. Optional _max-bindings_ (default 32) and _max-pdu-bytes_ (default 1400) bound each encoded GET PDU. Both must be positive, and each individual OID must fit the configured PDU limit. The limit covers the PDU, not the enclosing SNMP message or response.
+
+Optional _strict-mappings_ defaults to false. In tolerant mode, missing paths, non-parameter paths and incompatible raw types are logged, excluded from polling, and leave the group degraded. With _strict-mappings="true"_, any such mapping rejects driver startup. INTEGER and OID require an enumerated raw type; LONG accepts signed or unsigned integer; STRING, BYTE_ARRAY and DOUBLE require character string, octet string and real respectively. Review existing mappings before enabling strict mode.
 Upon establishing of the connection, polling PDUs for each group are constructed and sent with the specified period.
 Returned OID values are mapped to the parameters specified the _path_ attribute, prefixed with the _path_ value specified
 for the device inside the _configuration.xml_ file of the SNMP driver. In this way, the same device configuration file can be

@@ -74,7 +74,7 @@ class SnmpStartupValidationTest {
                 device.getDeviceConfiguration().getGroupConfigurationList().getFirst(), second));
         IProcessingModel model = (IProcessingModel) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{IProcessingModel.class}, (p, method, args) ->
-                        method.getName().equals("getExternalIdOf") ? 1 : null);
+                        method.getName().equals("getExternalIdOf") ? 1 : method.getName().equals("getDescriptorOf") ? eu.dariolucia.reatmetric.driver.snmp.TestParameterDescriptors.forPath((eu.dariolucia.reatmetric.api.model.SystemEntityPath) args[0]) : null);
         AtomicBoolean closed = new AtomicBoolean();
         TransportMapping<?> transport = (TransportMapping<?>) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{TransportMapping.class}, (p, method, args) -> {
@@ -145,6 +145,7 @@ class SnmpStartupValidationTest {
         configuration.setSnmpDeviceList(List.of(device("one", "TEST.ONE"), device("two", "TEST.TWO")));
         IProcessingModel model = (IProcessingModel) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{IProcessingModel.class}, (p, method, args) -> {
+                    if (method.getName().equals("getDescriptorOf")) return eu.dariolucia.reatmetric.driver.snmp.TestParameterDescriptors.forPath((eu.dariolucia.reatmetric.api.model.SystemEntityPath) args[0]);
                     if (method.getName().equals("getExternalIdOf")) {
                         if (((SystemEntityPath) args[0]).asString().startsWith("TEST.TWO")) {
                             throw new IllegalStateException("synthetic model failure");

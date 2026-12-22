@@ -205,6 +205,9 @@ class GroupConfigurationTest {
     private static IProcessingModel processingModel(Map<String, Integer> parameterIds) {
         return (IProcessingModel) Proxy.newProxyInstance(IProcessingModel.class.getClassLoader(),
                 new Class<?>[]{IProcessingModel.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("getDescriptorOf")) {
+                        return eu.dariolucia.reatmetric.driver.snmp.TestParameterDescriptors.forPath((SystemEntityPath) args[0]);
+                    }
                     if (!method.getName().equals("getExternalIdOf")) {
                         throw new AssertionError("Unexpected processing model call: " + method.getName());
                     }

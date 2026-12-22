@@ -80,6 +80,7 @@ class GroupConfigurationDuplicatesTest {
     private IProcessingModel model(boolean sameId) {
         return (IProcessingModel) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{IProcessingModel.class}, (p, method, args) -> {
+                    if (method.getName().equals("getDescriptorOf")) return eu.dariolucia.reatmetric.driver.snmp.TestParameterDescriptors.forPath((eu.dariolucia.reatmetric.api.model.SystemEntityPath) args[0]);
                     if (method.getName().equals("getExternalIdOf")) {
                         String path = ((SystemEntityPath) args[0]).asString();
                         return sameId || path.endsWith("One") ? 1 : 2;

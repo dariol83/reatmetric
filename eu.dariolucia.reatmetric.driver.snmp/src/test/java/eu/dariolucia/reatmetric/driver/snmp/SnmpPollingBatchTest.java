@@ -123,6 +123,7 @@ class SnmpPollingBatchTest {
         List<Integer> sizes = new ArrayList<>(), lengths = new ArrayList<>();
         IProcessingModel model = (IProcessingModel) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{IProcessingModel.class}, (p, method, args) -> {
+                    if (method.getName().equals("getDescriptorOf")) return eu.dariolucia.reatmetric.driver.snmp.TestParameterDescriptors.forPath((eu.dariolucia.reatmetric.api.model.SystemEntityPath) args[0]);
                     if (method.getName().equals("getExternalIdOf")) {
                         String last = ((SystemEntityPath) args[0]).getLastPathElement();
                         return Integer.parseInt(last.substring(1));

@@ -21,6 +21,8 @@ import eu.dariolucia.reatmetric.api.common.exceptions.ReatmetricException;
 import eu.dariolucia.reatmetric.api.model.SystemEntityPath;
 import eu.dariolucia.reatmetric.api.processing.IProcessingModel;
 import eu.dariolucia.reatmetric.api.processing.input.ParameterSample;
+import eu.dariolucia.reatmetric.api.parameters.ParameterDescriptor;
+import eu.dariolucia.reatmetric.api.value.ValueTypeEnum;
 import jakarta.xml.bind.annotation.*;
 import org.snmp4j.PDU;
 import org.snmp4j.event.ResponseEvent;
@@ -56,6 +58,9 @@ public class GroupConfiguration {
 
     @XmlAttribute(name = "max-pdu-bytes")
     private int maxPduBytes = 1400;
+
+    @XmlAttribute(name = "strict-mappings")
+    private boolean strictMappings;
 
     @XmlElement(name = "entry")
     private List<OidEntry> oidEntryList = new LinkedList<>();
@@ -108,6 +113,10 @@ public class GroupConfiguration {
         this.maxPduBytes = maxPduBytes;
     }
 
+    public boolean isStrictMappings() { return strictMappings; }
+
+    public void setStrictMappings(boolean strictMappings) { this.strictMappings = strictMappings; }
+
     @XmlTransient
     private volatile Map<OID, ResolvedMapping> oid2parameterMap = Map.of();
 
@@ -147,22 +156,37 @@ public class GroupConfiguration {
     public void initialise(String prefix, IProcessingModel processingModel) {
         validateUniqueMappings();
         Map<OID, ResolvedMapping> resolved = new HashMap<>();
+        Map<OidEntry, Integer> resolvedIds = new HashMap<>();
+        List<String> invalid = new java.util.ArrayList<>();
         Set<Integer> ids = new HashSet<>();
         for(OidEntry e : getOidEntryList()) {
             // Build path
             SystemEntityPath path = SystemEntityPath.fromString(prefix + "." + e.getPath());
             try {
                 int id = processingModel.getExternalIdOf(path);
+                var descriptor = processingModel.getDescriptorOf(path);
+                if (!(descriptor instanceof ParameterDescriptor parameter)
+                        || (parameter.getRawDataType() != e.getType().toValueTypeEnum()
+                        && !(e.getType() == OidEntryType.LONG && parameter.getRawDataType() == ValueTypeEnum.UNSIGNED_INTEGER))) {
+                    invalid.add(path.toString());
+                    LOG.severe("Invalid parameter type for SNMP mapping " + path + " (" + e.getType() + ")");
+                    continue;
+                }
                 if (!ids.add(id)) {
                     throw new IllegalArgumentException("Duplicate parameter ID " + id + " in SNMP group " + name);
                 }
-                e.setExternalId(id);
+                resolvedIds.put(e, id);
                 OidEntry snapshot = new OidEntry(e.getOid(), e.getPath(), e.getType());
                 resolved.put(e.toOid(), new ResolvedMapping(snapshot, id));
             } catch (ReatmetricException ex) {
+                invalid.add(path.toString());
                 LOG.log(Level.SEVERE, "Cannot resolve parameter path " + path + " linked to OID " + e.getOid() + " to external ID: " + ex.getMessage(), e);
             }
         }
+        if (strictMappings && !invalid.isEmpty()) {
+            throw new IllegalArgumentException("Invalid SNMP mappings in group " + name + ": " + invalid);
+        }
+        resolvedIds.forEach(OidEntry::setExternalId);
         oid2parameterMap = Map.copyOf(resolved);
         mappingInitialised = true;
     }

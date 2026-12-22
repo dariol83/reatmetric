@@ -169,6 +169,12 @@ class BasicComputerDriverGeneratorTest {
 
         IProcessingModel processingModel = (IProcessingModel) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{IProcessingModel.class}, (p, method, args) -> {
+                    if (method.getName().equals("getDescriptorOf")) {
+                        SystemEntityPath path = (SystemEntityPath) args[0];
+                        ParameterProcessingDefinition definition = definitions.get(path.asString().substring("TEST.".length()));
+                        return new eu.dariolucia.reatmetric.api.parameters.ParameterDescriptor(path, definition.getId(), null,
+                                definition.getRawType(), definition.getRawType(), null, false, false, false, null, null, null, null);
+                    }
                     if (method.getName().equals("getExternalIdOf")) {
                         String path = ((SystemEntityPath) args[0]).asString().substring("TEST.".length());
                         return definitions.get(path).getId();

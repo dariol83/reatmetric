@@ -30,6 +30,7 @@ class GroupConfigurationPartialResponseTest {
                 new OidEntry("1.3.6.1.3", "Two", OidEntryType.INTEGER)));
         IProcessingModel model = (IProcessingModel) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{IProcessingModel.class}, (p, method, args) -> {
+                    if (method.getName().equals("getDescriptorOf")) return eu.dariolucia.reatmetric.driver.snmp.TestParameterDescriptors.forPath((eu.dariolucia.reatmetric.api.model.SystemEntityPath) args[0]);
                     if (method.getName().equals("getExternalIdOf")) {
                         String path = ((SystemEntityPath) args[0]).asString();
                         return path.endsWith("Bad") ? 1 : path.endsWith("One") ? 2 : 3;

@@ -34,6 +34,7 @@ class SnmpGroupHealthTest {
         AtomicBoolean secondPartial = new AtomicBoolean(false);
         IProcessingModel model = (IProcessingModel) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{IProcessingModel.class}, (p, method, args) -> {
+                    if (method.getName().equals("getDescriptorOf")) return eu.dariolucia.reatmetric.driver.snmp.TestParameterDescriptors.forPath((eu.dariolucia.reatmetric.api.model.SystemEntityPath) args[0]);
                     if (method.getName().equals("getExternalIdOf")) return 1;
                     return null;
                 });
