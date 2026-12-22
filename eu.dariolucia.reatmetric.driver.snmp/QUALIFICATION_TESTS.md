@@ -1,5 +1,7 @@
 # Qualification test results
 
+- 2026-12-22, RMSNMP-024: SnmpConfigurationStreamTest reproduced JAXB closing a caller-owned input. Both loaders preserve caller ownership on success and parse failure; the main driver and referenced-device file openings use try-with-resources. The stream and startup tests passed offline on Java 25. File-descriptor stress testing was not performed.
+
 - 2026-12-22, RMSNMP-023: SnmpActivityHandlerRouteTest reproduced read-only route advertisement. Open writable and read-only connector doubles now expose only the writable route; that test and SnmpStartupValidationTest passed offline on Java 25. Setter model descriptor and argument validation is not yet implemented.
 
 - 2026-12-22, RMSNMP-022: SnmpSetOutcomeTest reproduced a timeout result timestamp preceding send completion. SET progress now uses the report observation time; SnmpSetOutcomeTest and SnmpSetResponseTest passed offline on Java 25. Remote execution time remains unknown.

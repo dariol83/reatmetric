@@ -153,8 +153,8 @@ public class SnmpDriver extends AbstractDriver implements IRawDataRenderer {
         if(LOG.isLoggable(Level.INFO)) {
             LOG.info(String.format("Loading driver configuration at %s", driverConfiguration));
         }
-        try {
-            this.configuration = SnmpConfiguration.load(new FileInputStream(driverConfiguration + File.separator + CONFIGURATION_FILE_NAME));
+        try (FileInputStream input = new FileInputStream(driverConfiguration + File.separator + CONFIGURATION_FILE_NAME)) {
+            this.configuration = SnmpConfiguration.load(input);
             return SystemStatus.NOMINAL;
         } catch (IOException e) {
             throw new DriverException(e);

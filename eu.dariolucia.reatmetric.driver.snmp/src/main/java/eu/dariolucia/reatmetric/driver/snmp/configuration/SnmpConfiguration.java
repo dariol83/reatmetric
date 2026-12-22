@@ -24,6 +24,7 @@ import jakarta.xml.bind.annotation.*;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.FilterInputStream;
 import java.util.LinkedList;
 import java.util.List;
 
@@ -37,11 +38,12 @@ public class SnmpConfiguration {
     private static final String PREFIX_VAR = "$PREFIX";
     private static final String PREFIX_DIR = System.getProperty("reatmetric.prefix.dir", "");
 
+    /** Loads configuration without closing the caller-owned input. */
     public static SnmpConfiguration load(InputStream is) throws IOException {
         try {
             JAXBContext jc = JAXBContext.newInstance(SnmpConfiguration.class);
             Unmarshaller u = jc.createUnmarshaller();
-            SnmpConfiguration sc = (SnmpConfiguration) u.unmarshal(is);
+            SnmpConfiguration sc = (SnmpConfiguration) u.unmarshal(nonClosing(is));
             for (SnmpDevice d : sc.getSnmpDeviceList()) {
                 if (d.getConfiguration() == null || d.getConfiguration().isBlank()) {
                     throw new IOException("Missing configuration file for SNMP device " + d.getName());
@@ -54,6 +56,14 @@ public class SnmpConfiguration {
         } catch (JAXBException e) {
             throw new IOException(e);
         }
+    }
+
+    static InputStream nonClosing(InputStream input) {
+        return new FilterInputStream(input) {
+            @Override public void close() {
+                // JAXB may close its input; ownership remains with the caller.
+            }
+        };
     }
 
     @XmlAttribute(name = "name", required = true)

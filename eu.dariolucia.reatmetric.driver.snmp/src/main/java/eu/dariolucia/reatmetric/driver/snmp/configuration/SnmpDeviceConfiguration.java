@@ -36,11 +36,12 @@ import java.util.List;
 @XmlAccessorType(XmlAccessType.FIELD)
 public class SnmpDeviceConfiguration {
 
+    /** Loads configuration without closing the caller-owned input. */
     public static SnmpDeviceConfiguration load(InputStream is) throws IOException {
         try {
             JAXBContext jc = JAXBContext.newInstance(SnmpDeviceConfiguration.class);
             Unmarshaller u = jc.createUnmarshaller();
-            return (SnmpDeviceConfiguration) u.unmarshal(is);
+            return (SnmpDeviceConfiguration) u.unmarshal(SnmpConfiguration.nonClosing(is));
         } catch (JAXBException e) {
             throw new IOException(e);
         }
