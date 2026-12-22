@@ -34,20 +34,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Verifies SET-specific retry policy and uncertain outcome reporting. */
 class SnmpSetOutcomeTest {
-    /** Alarm reporting mode is optional and supports the two documented XML values. */
+    /** Device configuration must not expose a redundant alarm reporting mode. */
     @Test
-    void alarmReportingModeHasDefaultAndXmlOverride() throws Exception {
-        String xml = """
-                <snmp-configuration xmlns="http://dariolucia.eu/reatmetric/driver/snmp" name="test">
-                  <device xmlns="" name="default"/>
-                  <device xmlns="" name="cycle" report-alarm="PER-POLLING-CYCLE"/>
-                </snmp-configuration>
-                """;
-        SnmpConfiguration config = (SnmpConfiguration) JAXBContext.newInstance(SnmpConfiguration.class)
-                .createUnmarshaller().unmarshal(new StringReader(xml));
-        var getter = SnmpDevice.class.getMethod("getReportAlarm");
-        assertEquals("PER_GROUP", getter.invoke(config.getSnmpDeviceList().getFirst()).toString());
-        assertEquals("PER_POLLING_CYCLE", getter.invoke(config.getSnmpDeviceList().getLast()).toString());
+    void noRedundantAlarmReportingOption() {
+        assertThrows(NoSuchFieldException.class, () -> SnmpDevice.class.getDeclaredField("reportAlarm"));
     }
     /** A timeout result is timestamped when the send returns, not when dispatch began. */
     @Test

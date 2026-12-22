@@ -2,7 +2,7 @@
 
 - 2026-12-22, RMSNMP-010: SnmpQueuedCommandShutdownTest reproduced FATAL reports for shutdown-cancelled SETs. Controlled disconnect, disposal, retry and in-flight tests now verify UNKNOWN execution reports and no driver-initiated purge. The activity occurrence remains open for user-directed consolidation. No live-agent interoperability was tested.
 
-- 2026-12-22, RMSNMP-014: The XML default and PER-POLLING-CYCLE override are tested. Controlled group-health tests verify immediate failure and recovery based on latest group states in both modes. The modes use the same aggregate policy. Live-agent interoperability was not tested.
+- 2026-12-22, RMSNMP-014: The redundant alarm-mode configuration was removed. Controlled group-health tests verify immediate failure and recovery based on the latest result of every group. Live-agent interoperability was not tested.
 
 - 2026-12-22, RMSNMP-025: SnmpPollTransportFailureTest reproduced open sessions after a GET timeout and IOException. Controlled tests now verify session closure, ERROR status and an auto-reconnect-enabled status notification. The SNMP JUnit suite passed offline on Java 25. Core scheduling and real-agent recovery were not exercised.
 

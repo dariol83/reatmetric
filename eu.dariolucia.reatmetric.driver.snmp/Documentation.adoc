@@ -59,7 +59,6 @@ The following attributes are defined:
 
 * _name_ (mandatory, string): the name of the device. This string will be used also as route and source of incoming SNMP
 messages and as route for outgoing SNMP SET commands.
-* _report-alarm_ (optional): `PER-GROUP` (default) or `PER-POLLING-CYCLE`. Both immediately recompute the device alarm after each group result from the latest result of every group; a failed group is not delayed until other groups poll.
 * _connection-string_ (mandatory, string): the connection string in the form _<udp|tcp>:<ip>/port.
 * _community_ (optional, string, default: public): the community name for SNMP version V1 and V2.
 * _version_ (optional, enum: V1, V2, default: V2): the community name for SNMP version V1 and V2.
