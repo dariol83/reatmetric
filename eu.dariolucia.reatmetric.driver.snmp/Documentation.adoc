@@ -74,8 +74,8 @@ to the mapping paths specified in the specified device configuration file.
 The *<device>* element has the following two sub-elements:
 
 * *<configuration>*: absolute path to the device configuration file.
-* *<set-command>*: the absolute location in the processing model of the activity that can be used to set OID values for
-this device. Each device must have its own setter specified in the processing model. The optional max-pending attribute limits accepted SET occurrences, including in-flight and unresolved ones (default 128). The optional max-queue-age attribute sets the maximum admission-to-transmission age in milliseconds (default 60000). Both values must be positive.
+* *<set-command>* (optional): the absolute location in the processing model of the activity that can be used to set OID values for
+this device. Omit it for a read-only device; its connector remains available for monitoring but is not advertised as a command route. Each writable device must have its own setter specified in the processing model. The optional max-pending attribute limits accepted SET occurrences, including in-flight and unresolved ones (default 128). The optional max-queue-age attribute sets the maximum admission-to-transmission age in milliseconds (default 60000). Both values must be positive.
 
 Each *<device>* element will cause the creation of a specific _connector_ that can be used to enable or disable the SNMP
 connection to the linked device.

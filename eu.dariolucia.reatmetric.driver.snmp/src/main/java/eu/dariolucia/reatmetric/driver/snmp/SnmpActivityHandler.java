@@ -42,7 +42,9 @@ public class SnmpActivityHandler implements IActivityHandler {
         this.configuration = configuration;
         this.connectors = connectors;
         // Collect the list of routes
-        this.supportedRoutes = configuration.getSnmpDeviceList().stream().map(SnmpDevice::getName).collect(Collectors.toList());
+        this.supportedRoutes = configuration.getSnmpDeviceList().stream()
+                .filter(device -> device.getSetCommandConfiguration() != null)
+                .map(SnmpDevice::getName).collect(Collectors.toList());
         // Activity type
         this.supportedActivityTypes = new LinkedList<>(Collections.singletonList(SnmpDriver.SNMP_MESSAGE_TYPE));
     }
@@ -72,7 +74,7 @@ public class SnmpActivityHandler implements IActivityHandler {
         // Get the right connector and simply forward this information to the connector
         String route = activityInvocation.getRoute();
         SnmpTransportConnector connector = this.connectors.get(route);
-        if(connector == null) {
+        if(connector == null || !supportedRoutes.contains(route)) {
             throw new ActivityHandlingException("SNMP connector for route " + route + " on driver " + configuration.getName() + " not present");
         } else {
             connector.executeActivity(activityInvocation);
@@ -82,7 +84,7 @@ public class SnmpActivityHandler implements IActivityHandler {
     @Override
     public boolean getRouteAvailability(String route) throws ActivityHandlingException {
         SnmpTransportConnector connector = this.connectors.get(route);
-        if(connector == null) {
+        if(connector == null || !supportedRoutes.contains(route)) {
             return false;
         } else {
             // The route is available if the connector is started

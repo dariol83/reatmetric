@@ -55,7 +55,7 @@ public class SnmpDevice {
     @XmlElement(name="configuration", required = true)
     private String configuration;
 
-    @XmlElement(name="set-command", required = true)
+    @XmlElement(name="set-command")
     private SetCommandConfiguration setCommandConfiguration;
 
     public String getName() {

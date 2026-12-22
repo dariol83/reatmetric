@@ -1,5 +1,7 @@
 # Qualification test results
 
+- 2026-12-22, RMSNMP-023: SnmpActivityHandlerRouteTest reproduced read-only route advertisement. Open writable and read-only connector doubles now expose only the writable route; that test and SnmpStartupValidationTest passed offline on Java 25. Setter model descriptor and argument validation is not yet implemented.
+
 - 2026-12-22, RMSNMP-022: SnmpSetOutcomeTest reproduced a timeout result timestamp preceding send completion. SET progress now uses the report observation time; SnmpSetOutcomeTest and SnmpSetResponseTest passed offline on Java 25. Remote execution time remains unknown.
 
 - 2026-12-22, RMSNMP-027: SnmpStartupValidationTest reproduced acceptance of V3 at preflight. Unsupported V3 now fails validation with a clear diagnostic; the SNMP JUnit regression suite passed offline on Java 25. Live-agent interoperability was not tested.
