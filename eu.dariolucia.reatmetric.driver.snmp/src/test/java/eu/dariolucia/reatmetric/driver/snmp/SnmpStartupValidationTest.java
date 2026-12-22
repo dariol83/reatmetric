@@ -9,6 +9,9 @@ import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDevice;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpDeviceConfiguration;
 import eu.dariolucia.reatmetric.driver.snmp.configuration.SnmpVersionEnum;
 import eu.dariolucia.reatmetric.api.common.SystemStatus;
+import eu.dariolucia.reatmetric.api.activity.ActivityDescriptor;
+import eu.dariolucia.reatmetric.api.activity.ActivityPlainArgumentDescriptor;
+import eu.dariolucia.reatmetric.api.value.ValueTypeEnum;
 import eu.dariolucia.reatmetric.api.model.SystemEntityPath;
 import eu.dariolucia.reatmetric.api.processing.IProcessingModel;
 import eu.dariolucia.reatmetric.api.transport.TransportConnectionStatus;
@@ -35,6 +38,59 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Verifies that invalid startup configurations are rejected before creating live connectors. */
 class SnmpStartupValidationTest {
+    /** Setter descriptors must identify an SNMP activity with the arguments consumed by the driver. */
+    @Test
+    void validatesSetterTypeAndArguments() {
+        SystemEntityPath path = SystemEntityPath.fromString("TEST.SET");
+        ActivityPlainArgumentDescriptor oid = argument("OID", ValueTypeEnum.CHARACTER_STRING);
+        ActivityPlainArgumentDescriptor value = argument("Value", ValueTypeEnum.DERIVED);
+        ActivityDescriptor valid = new ActivityDescriptor(path, 1, null, null, "SNMP", List.of(oid, value), List.of(), null);
+        assertDoesNotThrow(() -> SnmpDriver.validateSetterDescriptor("TEST.SET", valid));
+        ActivityDescriptor wrongType = new ActivityDescriptor(path, 1, null, null, "OTHER", List.of(oid, value), List.of(), null);
+        ActivityDescriptor missingValue = new ActivityDescriptor(path, 1, null, null, "SNMP", List.of(oid), List.of(), null);
+        ActivityDescriptor wrongOid = new ActivityDescriptor(path, 1, null, null, "SNMP", List.of(argument("OID", ValueTypeEnum.ENUMERATED), value), List.of(), null);
+        assertThrows(IllegalArgumentException.class, () -> SnmpDriver.validateSetterDescriptor("TEST.SET", wrongType));
+        assertThrows(IllegalArgumentException.class, () -> SnmpDriver.validateSetterDescriptor("TEST.SET", missingValue));
+        assertThrows(IllegalArgumentException.class, () -> SnmpDriver.validateSetterDescriptor("TEST.SET", wrongOid));
+    }
+
+    private static ActivityPlainArgumentDescriptor argument(String name, ValueTypeEnum type) {
+        return new ActivityPlainArgumentDescriptor(name, null, type, type, null, false, false, null, null, false, false, null, null);
+    }
+    /** A writable route with an unresolved setter is rejected before connectors are created. */
+    @Test
+    void missingSetterIsRejectedBeforeConnectorCreation() throws Exception {
+        SnmpDevice device = device("device", "TEST");
+        SetCommandConfiguration setter = new SetCommandConfiguration();
+        setter.setPath("TEST.MissingSetter");
+        device.setSetCommandConfiguration(setter);
+        SnmpConfiguration configuration = new SnmpConfiguration();
+        configuration.setSnmpDeviceList(List.of(device));
+        IProcessingModel model = (IProcessingModel) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{IProcessingModel.class}, (p, method, args) -> {
+                    if (method.getName().equals("getExternalIdOf")) return 1;
+                    if (method.getName().equals("getDescriptorOf") && !((SystemEntityPath) args[0]).asString().endsWith("MissingSetter"))
+                        return TestParameterDescriptors.forPath((SystemEntityPath) args[0]);
+                    return null;
+                });
+        IServiceCoreContext context = (IServiceCoreContext) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{IServiceCoreContext.class}, (p, method, args) -> method.getName().equals("getProcessingModel") ? model : null);
+        SnmpDriver driver = new SnmpDriver() {
+            @Override protected SystemStatus processConfiguration(String path, ServiceCoreConfiguration core, IServiceCoreContext ctx) {
+                return SystemStatus.NOMINAL;
+            }
+        };
+        Field field = SnmpDriver.class.getDeclaredField("configuration");
+        field.setAccessible(true);
+        field.set(driver, configuration);
+        try {
+            assertThrows(DriverException.class, () -> driver.initialise("test", "unused", context, null, (name, status) -> { }));
+            assertTrue(driver.getTransportConnectors().isEmpty());
+        } finally {
+            driver.dispose();
+        }
+    }
+
     /** Unsupported v3 must be rejected during preflight, before connectors are created. */
     @Test
     void unsupportedVersionFailsPreflight() throws Exception {

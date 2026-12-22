@@ -1,5 +1,7 @@
 # Qualification test results
 
+- 2026-12-22, RMSNMP-023: SnmpStartupValidationTest reproduced acceptance of a missing setter. Startup now validates the setter descriptor before connector creation; valid and invalid activity type and argument cases are covered by JUnit. No live-agent interoperability was tested.
+
 - 2026-12-22, RMSNMP-020: GroupDescriptorValidationTest reproduced acceptance of non-parameter and incompatible raw-type paths. Tolerant mode excludes them and strict mode rejects them while retaining the prior mapping snapshot. Driver and utility JUnit suites passed offline on Java 25. No live-agent interoperability was tested.
 
 - 2026-12-22, RMSNMP-020 (partial): GroupConfigurationTest reproduced polling of an unresolved destination. Unresolved OIDs are excluded, mixed groups remain degraded and a group with no resolved OIDs is failed; reinitialization restores fixed mappings. The SNMP JUnit suite passed offline on Java 25. Strict mode and descriptor/raw-type validation remain unimplemented.

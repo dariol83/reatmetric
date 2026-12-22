@@ -77,6 +77,8 @@ The *<device>* element has the following two sub-elements:
 * *<set-command>* (optional): the absolute location in the processing model of the activity that can be used to set OID values for
 this device. Omit it for a read-only device; its connector remains available for monitoring but is not advertised as a command route. Each writable device must have its own setter specified in the processing model. The optional max-pending attribute limits accepted SET occurrences, including in-flight and unresolved ones (default 128). The optional max-queue-age attribute sets the maximum admission-to-transmission age in milliseconds (default 60000). Both values must be positive.
 
+At startup the setter path must resolve to an activity of type SNMP with a plain character-string _OID_ argument and a plain _Value_ argument with a compatible numeric, string or derived raw type. Invalid setters reject driver startup.
+
 Each *<device>* element will cause the creation of a specific _connector_ that can be used to enable or disable the SNMP
 connection to the linked device.
 

@@ -20,6 +20,10 @@ package eu.dariolucia.reatmetric.driver.snmp;
 import eu.dariolucia.reatmetric.api.common.DebugInformation;
 import eu.dariolucia.reatmetric.api.common.SystemStatus;
 import eu.dariolucia.reatmetric.api.common.exceptions.ReatmetricException;
+import eu.dariolucia.reatmetric.api.activity.ActivityDescriptor;
+import eu.dariolucia.reatmetric.api.activity.ActivityPlainArgumentDescriptor;
+import eu.dariolucia.reatmetric.api.model.SystemEntityPath;
+import eu.dariolucia.reatmetric.api.value.ValueTypeEnum;
 import eu.dariolucia.reatmetric.api.processing.IActivityHandler;
 import eu.dariolucia.reatmetric.api.rawdata.RawData;
 import eu.dariolucia.reatmetric.api.transport.ITransportConnector;
@@ -108,6 +112,7 @@ public class SnmpDriver extends AbstractDriver implements IRawDataRenderer {
     protected SystemStatus startProcessing() throws DriverException {
         try {
             validateDevices();
+            validateSetters();
             createTransportConnectors();
             createActivityHandler();
             return SystemStatus.NOMINAL;
@@ -135,6 +140,37 @@ public class SnmpDriver extends AbstractDriver implements IRawDataRenderer {
 
     private void createActivityHandler() {
         this.activityHandler = new SnmpActivityHandler(configuration, transportConnectorMap);
+    }
+
+    private void validateSetters() {
+        for (SnmpDevice device : configuration.getSnmpDeviceList()) {
+            if (device.getSetCommandConfiguration() == null) {
+                continue;
+            }
+            String path = device.getSetCommandConfiguration().getPath();
+            try {
+                var descriptor = getContext().getProcessingModel().getDescriptorOf(SystemEntityPath.fromString(path));
+                validateSetterDescriptor(path, descriptor);
+            } catch (ReatmetricException e) {
+                throw new IllegalArgumentException("Cannot resolve SNMP SET activity " + path, e);
+            }
+        }
+    }
+
+    static void validateSetterDescriptor(String path, eu.dariolucia.reatmetric.api.common.AbstractSystemEntityDescriptor descriptor) {
+        if (!(descriptor instanceof ActivityDescriptor activity) || !SNMP_MESSAGE_TYPE.equals(activity.getActivityType())) {
+            throw new IllegalArgumentException("SET path is not an SNMP activity: " + path);
+        }
+        var arguments = activity.getArgumentDescriptors();
+        boolean oid = arguments.stream().anyMatch(a -> a instanceof ActivityPlainArgumentDescriptor p
+                && "OID".equals(p.getName()) && p.getRawDataType() == ValueTypeEnum.CHARACTER_STRING);
+        boolean value = arguments.stream().anyMatch(a -> a instanceof ActivityPlainArgumentDescriptor p
+                && "Value".equals(p.getName()) && EnumSet.of(ValueTypeEnum.DERIVED, ValueTypeEnum.CHARACTER_STRING,
+                ValueTypeEnum.ENUMERATED, ValueTypeEnum.SIGNED_INTEGER, ValueTypeEnum.UNSIGNED_INTEGER,
+                ValueTypeEnum.REAL).contains(p.getRawDataType()));
+        if (!oid || !value) {
+            throw new IllegalArgumentException("SNMP SET activity requires compatible OID and Value arguments: " + path);
+        }
     }
 
     private void createTransportConnectors() {
